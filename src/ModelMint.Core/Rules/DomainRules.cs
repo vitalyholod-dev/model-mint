@@ -16,7 +16,14 @@ public static class DomainRules
 		KnownPropertyTypes(),
 		RelationTargetsExist(),
 		PrimaryKeyPerClass(),
-		AllMembersDocumented()
+		AllMembersDocumented(),
+		UniqueEnumNames(),
+		UniqueEnumMembers(),
+		StateTransitionsAreKnown(),
+		StateInitialDeclared(),
+		StatesAreReachable(),
+		StatePropertiesMarked(),
+		MarkedPropertyIsStateType()
 	];
 
 	/// <summary>Inside one class, a property and a relation cannot share a name.</summary>
@@ -49,6 +56,34 @@ public static class DomainRules
 	/// <summary>Classes, properties and relations should carry a comment.</summary>
 	public static IDomainRule AllMembersDocumented(RuleSeverity severity = RuleSeverity.Warning) =>
 			new DelegateRule("all_members_documented", severity, CheckAllMembersDocumented);
+
+	/// <summary>An enum name is declared once and is not the name of a class too.</summary>
+	public static IDomainRule UniqueEnumNames(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("unique_enum_names", severity, CheckUniqueEnumNames);
+
+	/// <summary>Inside one enum, a member name is declared once.</summary>
+	public static IDomainRule UniqueEnumMembers(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("unique_enum_members", severity, CheckUniqueEnumMembers);
+
+	/// <summary>Every move a state declares names members of that same state.</summary>
+	public static IDomainRule StateTransitionsAreKnown(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("state_transitions_are_known", severity, CheckStateTransitionsAreKnown);
+
+	/// <summary>A state names the member a value starts in, and that member is one of its own.</summary>
+	public static IDomainRule StateInitialDeclared(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("state_initial_declared", severity, CheckStateInitialDeclared);
+
+	/// <summary>Every member of a state is reachable from the initial one through the declared moves.</summary>
+	public static IDomainRule StatesAreReachable(RuleSeverity severity = RuleSeverity.Warning) =>
+			new DelegateRule("states_are_reachable", severity, CheckStatesAreReachable);
+
+	/// <summary>A property whose type is a state should say so with <c>state: true</c>.</summary>
+	public static IDomainRule StatePropertiesMarked(RuleSeverity severity = RuleSeverity.Warning) =>
+			new DelegateRule("state_properties_marked", severity, CheckStatePropertiesMarked);
+
+	/// <summary>A property marked <c>state: true</c> must hold an enum that is a state.</summary>
+	public static IDomainRule MarkedPropertyIsStateType(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("marked_property_is_state", severity, CheckMarkedPropertyIsState);
 
 	/// <summary>Declares a rule from a check function; use it for domain-specific constraints.</summary>
 	public static IDomainRule For(
@@ -123,10 +158,10 @@ public static class DomainRules
 		{
 			foreach (var prop in cls.Properties)
 			{
-				if (!domain.Types.TryResolve(prop.Type, out _))
+				if (!domain.TryResolveType(prop.Type, out _))
 				{
 					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
-							$"Data type '{prop.Type}' is not registered in the domain's type factory.");
+							$"Data type '{prop.Type}' is neither a type registered in the domain's type factory nor an enum of the domain.");
 				}
 			}
 		}
@@ -191,6 +226,160 @@ public static class DomainRules
 			{
 				if (string.IsNullOrWhiteSpace(rel.Description))
 					yield return ($"{domain.Name}.{cls.Name}.{rel.Name}", "Relation has no description comment.");
+			}
+		}
+
+		foreach (var enm in domain.Enums)
+		{
+			if (string.IsNullOrWhiteSpace(enm.Description))
+				yield return ($"{domain.Name}.{enm.Name}", "Enum has no description comment.");
+
+			foreach (var member in enm.Members)
+			{
+				if (string.IsNullOrWhiteSpace(member.Description))
+					yield return ($"{domain.Name}.{enm.Name}.{member.Name}", "Enum member has no description comment.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckUniqueEnumNames(Domain domain)
+	{
+		foreach (var group in domain.Enums
+				.GroupBy(enm => enm.Name, StringComparer.OrdinalIgnoreCase)
+				.Where(group => group.Count() > 1))
+		{
+			yield return ($"{domain.Name}.{group.Key}",
+					$"Enum '{group.Key}' is declared {group.Count()} times.");
+		}
+
+		foreach (var enm in domain.Enums)
+		{
+			if (domain.FindClass(enm.Name) is { } cls)
+			{
+				yield return ($"{domain.Name}.{enm.Name}",
+						$"Enum '{enm.Name}' and class '{cls.Name}' would be generated under the same name.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckUniqueEnumMembers(Domain domain)
+	{
+		foreach (var enm in domain.Enums)
+		{
+			foreach (var group in enm.Members
+					.GroupBy(member => member.Name, StringComparer.OrdinalIgnoreCase)
+					.Where(group => group.Count() > 1))
+			{
+				yield return ($"{domain.Name}.{enm.Name}.{group.Key}",
+						$"Enum '{enm.Name}' declares member '{group.Key}' {group.Count()} times.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckStateTransitionsAreKnown(Domain domain)
+	{
+		foreach (var enm in domain.Enums.Where(enm => enm.IsState))
+		{
+			foreach (var transition in enm.Transitions)
+			{
+				if (enm.FindMember(transition.From) is null)
+				{
+					yield return ($"{domain.Name}.{enm.Name}.{transition.From}",
+							$"State '{enm.Name}' declares a move from '{transition.From}', which it does not declare as a member.");
+				}
+
+				foreach (var target in transition.To)
+				{
+					if (enm.FindMember(target) is null)
+					{
+						yield return ($"{domain.Name}.{enm.Name}.{transition.From}",
+								$"State '{enm.Name}' allows moving to '{target}', which it does not declare as a member.");
+					}
+				}
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckStateInitialDeclared(Domain domain)
+	{
+		foreach (var enm in domain.Enums.Where(enm => enm.IsState))
+		{
+			var initial = enm.InitialState;
+
+			if (string.IsNullOrWhiteSpace(initial))
+			{
+				yield return ($"{domain.Name}.{enm.Name}", "State has no initial member; declare one with 'initial: <member>'.");
+				continue;
+			}
+
+			if (enm.FindMember(initial) is null)
+			{
+				yield return ($"{domain.Name}.{enm.Name}.{initial}",
+						$"State '{enm.Name}' starts in '{initial}', which it does not declare as a member.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckStatesAreReachable(Domain domain)
+	{
+		foreach (var enm in domain.Enums.Where(enm => enm.IsState))
+		{
+			// state_initial_declared reports a missing or unknown initial member; the walk needs one.
+			if (enm.InitialMember is not { } initial)
+				continue;
+
+			var reachable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { initial.Name };
+			var pending = new Queue<string>();
+			pending.Enqueue(initial.Name);
+
+			while (pending.Count > 0)
+			{
+				foreach (var target in enm.AllowedFrom(pending.Dequeue()))
+				{
+					if (reachable.Add(target))
+						pending.Enqueue(target);
+				}
+			}
+
+			var unreachable = enm.Members
+					.Select(member => member.Name)
+					.Where(name => !reachable.Contains(name))
+					.ToList();
+
+			if (unreachable.Count > 0)
+			{
+				yield return ($"{domain.Name}.{enm.Name}",
+						$"No declared move leads to {string.Join(", ", unreachable)} from '{initial.Name}'.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckStatePropertiesMarked(Domain domain)
+	{
+		foreach (var cls in domain.Classes)
+		{
+			foreach (var prop in cls.Properties)
+			{
+				if (!prop.IsState && domain.FindEnum(prop.Type) is { IsState: true })
+				{
+					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
+							$"Property holds the state '{prop.Type}'; mark it with 'state: true' to take part in its rules.");
+				}
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckMarkedPropertyIsState(Domain domain)
+	{
+		foreach (var cls in domain.Classes)
+		{
+			foreach (var prop in cls.Properties)
+			{
+				if (prop.IsState && domain.FindEnum(prop.Type) is not { IsState: true })
+				{
+					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
+							$"Property is marked 'state: true', but '{prop.Type}' is not a state enum of the domain.");
+				}
 			}
 		}
 	}

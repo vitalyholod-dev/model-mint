@@ -25,6 +25,9 @@ internal sealed class DomainDocument
 
 	[YamlMember(Alias = "classes", ApplyNamingConventions = false)]
 	public List<ClassDocument>? Classes { get; set; }
+
+	[YamlMember(Alias = "enums", ApplyNamingConventions = false)]
+	public List<EnumDocument>? Enums { get; set; }
 }
 
 internal sealed class TypeDocument
@@ -98,6 +101,9 @@ internal sealed class PropertyDocument
 	[YamlMember(Alias = "computed", ApplyNamingConventions = false)]
 	public bool IsComputed { get; set; }
 
+	[YamlMember(Alias = "state", ApplyNamingConventions = false)]
+	public bool IsState { get; set; }
+
 	[YamlMember(Alias = "default", ApplyNamingConventions = false)]
 	public string? DefaultValue { get; set; }
 
@@ -121,6 +127,55 @@ internal sealed class RelationDocument
 
 	[YamlMember(Alias = "backref", ApplyNamingConventions = false)]
 	public string? BackrefName { get; set; }
+
+	[YamlMember(Alias = "description", ApplyNamingConventions = false)]
+	public string? Description { get; set; }
+}
+
+internal sealed class EnumDocument
+{
+	[YamlMember(Alias = "name", ApplyNamingConventions = false)]
+	public string? Name { get; set; }
+
+	[YamlMember(Alias = "kind", ApplyNamingConventions = false)]
+	public string? Kind { get; set; }
+
+	[YamlMember(Alias = "description", ApplyNamingConventions = false)]
+	public string? Description { get; set; }
+
+	[YamlMember(Alias = "initial", ApplyNamingConventions = false)]
+	public string? InitialState { get; set; }
+
+	[YamlMember(Alias = "members", ApplyNamingConventions = false)]
+	public List<EnumMemberDocument>? Members { get; set; }
+
+	[YamlMember(Alias = "transitions", ApplyNamingConventions = false)]
+	public List<TransitionDocument>? Transitions { get; set; }
+}
+
+internal sealed class EnumMemberDocument
+{
+	[YamlMember(Alias = "name", ApplyNamingConventions = false)]
+	public string? Name { get; set; }
+
+	[YamlMember(Alias = "value", ApplyNamingConventions = false)]
+	public int? Value { get; set; }
+
+	[YamlMember(Alias = "description", ApplyNamingConventions = false)]
+	public string? Description { get; set; }
+}
+
+internal sealed class TransitionDocument
+{
+	[YamlMember(Alias = "from", ApplyNamingConventions = false)]
+	public string? From { get; set; }
+
+	/// <summary>
+	/// Either one state name or a list of them, so "to: Cancelled" and "to: [Paid, Cancelled]"
+	/// both read naturally. The loader normalizes both into a list.
+	/// </summary>
+	[YamlMember(Alias = "to", ApplyNamingConventions = false)]
+	public object? To { get; set; }
 
 	[YamlMember(Alias = "description", ApplyNamingConventions = false)]
 	public string? Description { get; set; }

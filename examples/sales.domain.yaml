@@ -15,6 +15,54 @@ types:
     kind: integer
     description: Whole number of pieces.
 
+# Enums, and states: states are enums that also say how they change. The property of a class
+# names the enum the way it names "money" or "sku".
+enums:
+  - name: OrderStatus
+    kind: state
+    description: How an order moves through the sales process.
+    initial: Draft
+    members:
+      - name: Draft
+        description: Order being edited; the warehouse does not see it yet.
+
+      - name: Placed
+        description: Order accepted and waiting for payment.
+
+      - name: Paid
+        description: Payment received.
+
+      - name: Shipped
+        description: Goods handed to the carrier.
+
+      - name: Cancelled
+        description: Order withdrawn before shipping.
+
+    transitions:
+      - from: Draft
+        to: [Placed, Cancelled]
+        description: A draft is either accepted or dropped.
+
+      - from: Placed
+        to: [Paid, Cancelled]
+        description: Either payment arrives or the order is dropped.
+
+      - from: Paid
+        to: Shipped
+        description: A paid order ships.
+
+      - from: Cancelled
+        # No target on purpose: a cancelled order goes nowhere.
+
+  - name: PaymentMethod
+    description: How the customer pays.
+    members:
+      - name: Card
+        description: Paid by bank card.
+
+      - name: Invoice
+        description: Paid by bank transfer against an invoice.
+
 # Built-in rules can be switched off, or given another severity.
 rules:
   all_members_documented: warning
@@ -84,6 +132,16 @@ classes:
         type: string32
         required: true
         description: Human readable order number.
+
+      - name: Status
+        type: OrderStatus
+        state: true
+        required: true
+        description: Where the order stands in the sales process.
+
+      - name: Payment
+        type: PaymentMethod
+        description: How the customer pays; not known while the order is a draft.
 
       - name: Total
         type: money

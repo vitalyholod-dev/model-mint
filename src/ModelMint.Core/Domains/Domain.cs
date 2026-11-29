@@ -20,6 +20,16 @@ public sealed class Domain
 	public IReadOnlyList<ClassDescription> Classes { get; init; } = [];
 
 	/// <summary>
+	/// Enums the domain declares. A property names one the way it names a semantic type
+	/// (<c>type: OrderStatus</c>), and a state among them carries the moves its members allow.
+	/// </summary>
+	public IReadOnlyList<EnumDescription> Enums { get; init; } = [];
+
+	/// <summary>Enums that are states, in the order the domain declares them.</summary>
+	public IReadOnlyList<EnumDescription> States =>
+			Enums.Where(enm => enm.IsState).ToList();
+
+	/// <summary>
 	/// Rules this domain adds or overrides. A rule whose name matches a default one replaces
 	/// it, so a domain can tighten or replace a check without rewriting the others.
 	/// </summary>
@@ -53,6 +63,30 @@ public sealed class Domain
 	public ClassDescription? FindClass(string name) =>
 			Classes.FirstOrDefault(cls => string.Equals(cls.Name, name, StringComparison.OrdinalIgnoreCase));
 
+	/// <summary>Looks up an enum the domain declares, ignoring case.</summary>
+	public EnumDescription? FindEnum(string name) =>
+			Enums.FirstOrDefault(enm => string.Equals(enm.Name, name, StringComparison.OrdinalIgnoreCase));
+
+	/// <summary>
+	/// Resolves a property type name: an enum of the domain first, otherwise a semantic type from
+	/// the type factory. An enum is therefore usable as a property type exactly like "money" is.
+	/// </summary>
+	/// <exception cref="UnknownTypeException">Neither the domain nor the factory knows the name.</exception>
+	public DataType ResolveType(string typeName) =>
+			FindEnum(typeName) is { } enm ? enm.AsType : Types.Resolve(typeName);
+
+	/// <summary>Resolution that reports an unknown name instead of throwing.</summary>
+	public bool TryResolveType(string typeName, out DataType? type)
+	{
+		if (FindEnum(typeName) is { } enm)
+		{
+			type = enm.AsType;
+			return true;
+		}
+
+		return Types.TryResolve(typeName, out type);
+	}
+
 	public override string ToString() => $"{Name} ({Namespace}, {Classes.Count} classes)";
 
 	private Domain CopyWith(
@@ -64,6 +98,7 @@ public sealed class Domain
 				Namespace = Namespace,
 				Description = Description,
 				Classes = Classes,
+				Enums = Enums,
 				Types = Types,
 				Rules = rules ?? Rules,
 				DisabledRules = disabled ?? DisabledRules

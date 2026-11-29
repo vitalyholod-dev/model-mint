@@ -19,6 +19,9 @@ public sealed record DataType(
 	/// <summary>True for the integer, decimal and floating-point families.</summary>
 	public bool IsNumeric => Kind is TypeKind.Integer or TypeKind.Decimal or TypeKind.Floating;
 
+	/// <summary>True for a type that is a named set of members rather than a scalar value.</summary>
+	public bool IsEnum => Kind == TypeKind.Enum;
+
 	/// <summary>True when the type carries a length constraint (string256, char10, binary64).</summary>
 	public bool HasLengthConstraint => MaxLength is > 0;
 }
@@ -34,5 +37,6 @@ public enum TypeKind
 	Boolean,
 	Guid,
 	DateTime,
-	Binary
+	Binary,
+	Enum
 }

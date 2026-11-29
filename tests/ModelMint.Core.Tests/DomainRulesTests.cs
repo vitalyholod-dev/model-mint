@@ -261,9 +261,16 @@ public class DomainRulesTests
 			"all_members_documented",
 			"consistent_property_types",
 			"known_property_types",
+			"marked_property_is_state",
 			"primary_key_per_class",
 			"relation_targets_exist",
+			"state_initial_declared",
+			"state_properties_marked",
+			"state_transitions_are_known",
+			"states_are_reachable",
 			"unique_class_names",
+			"unique_enum_members",
+			"unique_enum_names",
 			"unique_member_names"
 		};
 

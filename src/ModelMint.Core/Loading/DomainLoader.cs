@@ -8,7 +8,8 @@ namespace ModelMint.Core.Loading;
 
 /// <summary>
 /// Reads a domain from its YAML description: the domain name and namespace, data types the
-/// domain adds, rule toggles, and the classes with their comments.
+/// domain adds, rule toggles, the enums and states it declares, and the classes with their
+/// comments.
 /// </summary>
 public sealed class DomainLoader
 {
@@ -21,7 +22,14 @@ public sealed class DomainLoader
 				["known_property_types"] = DomainRules.KnownPropertyTypes,
 				["relation_targets_exist"] = DomainRules.RelationTargetsExist,
 				["primary_key_per_class"] = DomainRules.PrimaryKeyPerClass,
-				["all_members_documented"] = DomainRules.AllMembersDocumented
+				["all_members_documented"] = DomainRules.AllMembersDocumented,
+				["unique_enum_names"] = DomainRules.UniqueEnumNames,
+				["unique_enum_members"] = DomainRules.UniqueEnumMembers,
+				["state_transitions_are_known"] = DomainRules.StateTransitionsAreKnown,
+				["state_initial_declared"] = DomainRules.StateInitialDeclared,
+				["states_are_reachable"] = DomainRules.StatesAreReachable,
+				["state_properties_marked"] = DomainRules.StatePropertiesMarked,
+				["marked_property_is_state"] = DomainRules.MarkedPropertyIsStateType
 			};
 
 	private static readonly Dictionary<string, RuleSeverity> DefaultSeverities =
@@ -33,7 +41,14 @@ public sealed class DomainLoader
 				["known_property_types"] = RuleSeverity.Error,
 				["relation_targets_exist"] = RuleSeverity.Error,
 				["primary_key_per_class"] = RuleSeverity.Warning,
-				["all_members_documented"] = RuleSeverity.Warning
+				["all_members_documented"] = RuleSeverity.Warning,
+				["unique_enum_names"] = RuleSeverity.Error,
+				["unique_enum_members"] = RuleSeverity.Error,
+				["state_transitions_are_known"] = RuleSeverity.Error,
+				["state_initial_declared"] = RuleSeverity.Error,
+				["states_are_reachable"] = RuleSeverity.Warning,
+				["state_properties_marked"] = RuleSeverity.Warning,
+				["marked_property_is_state"] = RuleSeverity.Error
 			};
 
 	/// <exception cref="DomainLoadException">The file is missing, unreadable or malformed.</exception>
@@ -106,6 +121,7 @@ public sealed class DomainLoader
 			Namespace = domainNamespace,
 			Description = document.Description,
 			Classes = classes,
+			Enums = BuildEnums(document, source),
 			Types = BuildTypeFactory(document, source),
 			Rules = rules,
 			DisabledRules = disabledRules
@@ -128,6 +144,7 @@ public sealed class DomainLoader
 				IsRequired = property.IsRequired,
 				IsKey = property.IsKey,
 				IsComputed = property.IsComputed,
+				IsState = property.IsState,
 				Description = property.Description,
 				DefaultValue = property.DefaultValue
 			});
@@ -187,6 +204,13 @@ public sealed class DomainLoader
 					source);
 		}
 
+		if (kind == TypeKind.Enum)
+		{
+			throw new DomainLoadException(
+					$"Data type '{name}' has kind 'enum'; an enum is declared in the 'enums' section of the domain.",
+					source);
+		}
+
 		var maxLength = PositiveLength(document.MaxLength, name, "max_length", source);
 		var precision = PositiveLength(document.Precision, name, "precision", source);
 		var scale = NonNegativeLength(document.Scale, name, "scale", source);
@@ -202,6 +226,130 @@ public sealed class DomainLoader
 				scale,
 				document.Description);
 	}
+
+	private static IReadOnlyList<EnumDescription> BuildEnums(DomainDocument document, string? source)
+	{
+		var enums = new List<EnumDescription>();
+
+		foreach (var enumDocument in NullSafe(document.Enums))
+			enums.Add(BuildEnum(enumDocument, source));
+
+		return enums;
+	}
+
+	private static EnumDescription BuildEnum(EnumDocument document, string? source)
+	{
+		var name = Require(document.Name, "enum name", source);
+		var kind = ParseEnumKind(document, name, source);
+
+		var members = new List<EnumMemberDescription>();
+		foreach (var member in NullSafe(document.Members))
+		{
+			var memberName = Require(member.Name, $"member name of enum '{name}'", source);
+			members.Add(new EnumMemberDescription(memberName, member.Value, member.Description));
+		}
+
+		if (members.Count == 0)
+			throw new DomainLoadException($"Enum '{name}' declares no members.", source);
+
+		var transitions = new List<StateTransition>();
+		foreach (var transition in NullSafe(document.Transitions))
+		{
+			var from = Require(transition.From, $"the start of a transition of enum '{name}'", source);
+			var to = TransitionTargets(transition.To, from, name, source);
+			transitions.Add(new StateTransition(from, to, transition.Description));
+		}
+
+		// Transitions and an initial member are what makes a state, so they belong to a state.
+		if (kind == EnumKind.Enum && transitions.Count > 0)
+		{
+			throw new DomainLoadException(
+					$"Enum '{name}' declares transitions; write 'kind: state' to describe a state.",
+					source);
+		}
+
+		if (kind == EnumKind.Enum && !string.IsNullOrWhiteSpace(document.InitialState))
+		{
+			throw new DomainLoadException(
+					$"Enum '{name}' declares an initial member; write 'kind: state' to describe a state.",
+					source);
+		}
+
+		return new EnumDescription
+		{
+			Name = name,
+			Kind = kind,
+			Description = document.Description,
+			Members = members,
+			InitialState = document.InitialState,
+			Transitions = transitions
+		};
+	}
+
+	private static EnumKind ParseEnumKind(EnumDocument document, string enumName, string? source)
+	{
+		if (string.IsNullOrWhiteSpace(document.Kind))
+			return EnumKind.Enum;
+
+		return document.Kind.Trim().ToLowerInvariant() switch
+		{
+			"enum" => EnumKind.Enum,
+			"state" => EnumKind.State,
+			_ => throw new DomainLoadException(
+					$"Enum '{enumName}' has kind '{document.Kind}'; expected 'enum' or 'state'.",
+					source)
+		};
+	}
+
+	/// <summary>
+	/// Targets of one transition: the YAML writes either a single state name or a list of them,
+	/// and both are read into the same list. An empty list makes the starting member final.
+	/// </summary>
+	private static IReadOnlyList<string> TransitionTargets(object? to, string from, string enumName, string? source)
+	{
+		if (to is null)
+			return [];
+
+		if (to is string single)
+			return [single];
+
+		if (to is List<object?> listed)
+		{
+			var targets = new List<string>();
+
+			foreach (var item in listed)
+			{
+				if (item is not string name || string.IsNullOrWhiteSpace(name))
+				{
+					throw new DomainLoadException(
+							$"Transition from '{from}' of enum '{enumName}' lists {NotAStateName(item)}, which is not a state name.",
+							source);
+				}
+
+				targets.Add(name);
+			}
+
+			return targets;
+		}
+
+		throw new DomainLoadException(
+				$"Transition from '{from}' of enum '{enumName}' needs one state name or a list of them.",
+				source);
+	}
+
+	/// <summary>
+	/// How to say what a transition target was written as, when it is not a state name: the reader
+	/// sees the shape in its own file, not the name of a .NET type it never wrote.
+	/// </summary>
+	private static string NotAStateName(object? item) => item switch
+	{
+		null => "an empty value",
+		string text when string.IsNullOrWhiteSpace(text) => "an empty value",
+		string text => $"'{text}'",
+		System.Collections.IDictionary => "a mapping",
+		System.Collections.IList => "a list",
+		_ => $"'{item}'"
+	};
 
 	private static (IReadOnlyList<IDomainRule> Rules, IReadOnlyList<string> Disabled) BuildRules(
 			DomainDocument document,
