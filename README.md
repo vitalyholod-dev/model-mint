@@ -20,6 +20,7 @@ member in one domain description that C# and TypeScript both read.
 ```
 src/
   ModelMint.Core/                 Domain, ClassDescription, PropertyDescription, RelationDescription,
+                                  EnumDescription + EnumMemberDescription + StateTransition,
                                   TypeFactory + DataType, domain rules, DomainValidator,
                                   DomainLoader (YAML), GenerationContext, GeneratedFile
   ModelMint.Templates/            ScribanTemplateEngine, CSharpGenerator, TypeScriptGenerator,
@@ -28,10 +29,10 @@ src/
                                   EfCoreRepositoryGenerator, Templates/EfCore/Repository.scriban
   ModelMint.Cli/                  CommandLineParser, CliRunner, CliUsage (assembly: modelmint)
 tests/
-  ModelMint.Core.Tests/           91 tests
-  ModelMint.Templates.Tests/      36 tests
+  ModelMint.Core.Tests/           111 tests
+  ModelMint.Templates.Tests/      48 tests
   ModelMint.Persistence.EfCore.Tests/ 16 tests
-  ModelMint.Cli.Tests/            44 tests
+  ModelMint.Cli.Tests/            48 tests
 examples/
   sales.domain.yaml               the domain used through this README
 ```
@@ -62,6 +63,11 @@ dotnet run --project src/ModelMint.Cli -- generate examples/sales.domain.yaml C:
 `validate` prints what the rules say and changes nothing; `generate` refuses to write a single file
 when the domain breaks a rule that carries the error severity, and prints the violations instead.
 
+```
+Domain 'Sales': 4 classes, 19 data types, 2 enums (1 state).
+No violations: the domain is valid.
+```
+
 | Option | Effect |
 | --- | --- |
 | `--layout per-class\|per-domain` | One file per class (default), or one file per unit for the whole domain |
@@ -77,8 +83,8 @@ into the CLI yet — reading a `DbContext` needs its assembly, so that one stays
 
 ## The domain
 
-A domain is one file, and it owns the namespace, the extra data types, the rules and the classes.
-`examples/sales.domain.yaml`:
+A domain is one file, and it owns the namespace, the extra data types, the enums, the rules and the
+classes. `examples/sales.domain.yaml`:
 
 ```yaml
 name: Sales
@@ -92,6 +98,40 @@ types:                           # types this domain adds to the built-in ones
     description: Product stock keeping unit.
   - name: quantity
     kind: integer
+
+enums:                           # enums live at the domain level, like the namespace does
+  - name: OrderStatus
+    kind: state                  # an enum that also says how it is allowed to change
+    description: How an order moves through the sales process.
+    initial: Draft
+    members:
+      - name: Draft
+        description: Order being edited; the warehouse does not see it yet.
+      - name: Placed
+        description: Order accepted and waiting for payment.
+      - name: Paid
+        description: Payment received.
+      - name: Shipped
+        description: Goods handed to the carrier.
+      - name: Cancelled
+        description: Order withdrawn before shipping.
+    transitions:
+      - from: Draft
+        to: [Placed, Cancelled]
+      - from: Placed
+        to: [Paid, Cancelled]
+      - from: Paid
+        to: Shipped              # one target, or a list of them
+      - from: Cancelled
+        # no target on purpose: a cancelled order goes nowhere
+
+  - name: PaymentMethod          # kind defaults to a plain enum
+    description: How the customer pays.
+    members:
+      - name: Card
+        description: Paid by bank card.
+      - name: Invoice
+        description: Paid by bank transfer against an invoice.
 
 rules:                           # built-in rules: on, off, error, warning or info
   all_members_documented: warning
@@ -142,6 +182,12 @@ classes:
         required: true
       - name: Discount
         type: money              # not required, so it is nullable / optional
+      - name: Status
+        type: OrderStatus        # an enum of the domain, named like "money" is
+        state: true              # this member takes part in the rules of that state
+        required: true
+      - name: Payment
+        type: PaymentMethod
 
   - name: OrderLine
     properties:
@@ -156,10 +202,11 @@ classes:
         computed: true           # read-only in C#, skipped by FromDto
 ```
 
-A **property** carries: `name`, `type`, `collection`, `required`, `key`, `computed`,
+A **property** carries: `name`, `type`, `collection`, `required`, `key`, `computed`, `state`,
 `description`, `default`. A **relation** carries: `name`, `target`, `cardinality`, `required`,
 `backref`, `description`. Class level: `name`, `description`, `abstract`, `base`, `properties`,
-`relations`. Unknown keys and unreadable values are reported with the place that caused them
+`relations`. Enum level: `name`, `kind`, `description`, `members`, `initial`, `transitions`. Unknown
+keys and unreadable values are reported with the place that caused them
 (`classes[2].properties[1]`), not as a stack trace.
 
 ## Data types
@@ -182,18 +229,72 @@ A **property** carries: `name`, `type`, `collection`, `required`, `key`, `comput
 | `double`, `float` | `double`, `float` | `number` | `float`, `real` |
 | `datetime`, `date` | `DateTime` | `string` | `datetime2`, `date` |
 | `binary` | `byte[]` | `string` | `varbinary(max)` |
+| an enum of the domain (`OrderStatus`) | `OrderStatus` | `OrderStatus` | `int` |
 | declared in the domain file | as declared | as declared | as declared |
 
-Three ways a name is resolved:
+Four ways a name is resolved:
 
 1. **Built in** — the names above.
 2. **Declared by the domain** — the `types:` section; `max_length`, `precision`, `scale` and
    `description` are part of the declaration.
-3. **Derived from a parametrized name** — `string256`, `char32`, `binary1024`; or, when a CLR
+3. **Declared as an enum of the domain** — the `enums:` section; the property names the enum, and the
+   enum keeps its own name in C# and TypeScript and lands as an `int` in T-SQL.
+4. **Derived from a parametrized name** — `string256`, `char32`, `binary1024`; or, when a CLR
    type is being described (EF Core extraction), `decimal` with precision 18 and scale 2 resolves
    to `money`, and any other pair becomes `number{precision}_{scale}`.
 
 A property that uses an unknown type is an error, and the message lists the names that do exist.
+
+## Enums and states
+
+An enum belongs to the domain, not to a class: it is named once, it lands in the namespace of the
+domain, and a property names it the way it names `money` or `sku`.
+
+```yaml
+enums:
+  - name: OrderStatus
+    kind: state              # 'enum' (the default) or 'state'
+    initial: Draft           # only a state says where it starts
+    members:
+      - name: Draft
+      - name: Placed
+        value: 7             # a value is written, or taken from the position: Draft 0, Placed 1, …
+    transitions:             # only a state declares moves
+      - from: Draft
+        to: [Placed, Cancelled]
+        description: A draft is either accepted or dropped.
+```
+
+A state is an enum plus the rules of how it changes. What a state adds on top:
+
+- `initial: <member>` — where a new object starts. Required for a state.
+- `transitions:` — `from` one member to one target (`to: Shipped`) or several (`to: [Paid,
+  Cancelled]`). `from` has to be a member of the same state.
+- No `to`, or an empty one, says the state is **final** and goes nowhere. A member with no
+  `transitions:` line at all, such as `Shipped` in the sample, says the same thing.
+- `initial` or `transitions` written on a plain `kind: enum` is reported while the file is read: a
+  plain enum does not change, so the line belongs in a state.
+
+Members are numbered the same way in both languages: an explicit `value` is written as written, and a
+member without one takes its position in the list. `Draft = 0` in C# and `Draft = 0` in TypeScript are
+the same number, so a value that travels as an `int` keeps its meaning.
+
+A property that holds a state says so with `state: true`. Nothing else about the class changes: the
+state is a type, and its rules stay beside it.
+
+What is written for `OrderStatus`, which is a state:
+
+| Output | What is in it |
+| --- | --- |
+| `Enums/OrderStatus.cs` | `public enum OrderStatus { Draft = 0, … }` and `public static class OrderStatusTransitions` with `Initial`, `AllowedFrom(from)`, `CanMoveTo(from, to)` and `ThrowIfCanMoveTo(from, to)` |
+| `Enums/OrderStatus.ts` | `export enum OrderStatus { … }`, `orderStatusTransitions` typed as `Partial<Record<OrderStatus, OrderStatus[]>>`, `initialOrderStatus`, `allowedOrderStatusFrom(from)`, `canMoveOrderStatus(from, to)` |
+| `Enums/PaymentMethod.cs` and `Enums/PaymentMethod.ts` | the members and nothing else — a plain enum has no rules to write |
+
+The entity, the DTO and the TypeScript interface just use the enum (`public OrderStatus Status { get;
+set; }`, `Status: OrderStatus;`) and import the file that declares it. The rules of a state stay out
+of the entity: moving an order from `Placed` to `Shipped` is a call to
+`OrderStatusTransitions.CanMoveTo`, and it is the code around the entity that decides when to make it
+and what to do when the answer is no.
 
 ## Rules
 
@@ -205,10 +306,20 @@ Rules are domain-wide checks, run before anything is generated (`CSharpGenerator
 | `unique_class_names` | error | No two classes in the domain share a name. |
 | `unique_member_names` | error | A class has no two members (property or relation) with the same name. |
 | `consistent_property_types` | error | **A property name means one thing in the whole domain**: `Total` in `Order` and `Total` in `OrderLine` must have the same type and the same dimensionality (collection or single value). |
-| `known_property_types` | error | Every property type is a type the factory can name. |
+| `known_property_types` | error | Every property type is a type the factory can name, or an enum of the domain. |
 | `relation_targets_exist` | error | Every relation points at a class of the domain. |
 | `primary_key_per_class` | warning | Every concrete class has a key, its own or an inherited one. |
-| `all_members_documented` | warning | Class, property and relation comments are present. |
+| `all_members_documented` | warning | Class, property, relation, enum and enum member comments are present. |
+| `unique_enum_names` | error | No two enums share a name, and no enum is named like a class of the domain. |
+| `unique_enum_members` | error | An enum declares each member name once. |
+| `state_transitions_are_known` | error | Both ends of a declared move are members of that state. |
+| `state_initial_declared` | error | A state declares an initial member, and it is one of its own members. |
+| `states_are_reachable` | warning | Every member of a state is reachable from its initial member through the declared moves. |
+| `state_properties_marked` | warning | A property that holds a state carries `state: true`, so its rules apply to it. |
+| `marked_property_is_state` | error | Only a property whose type is a state enum of the domain may carry `state: true`. |
+
+Fourteen rules ship by default. The seven that concern enums and states are domain rules like any
+other: switch one off with `rules:` in the domain file, or with `WithoutRule("states_are_reachable")`.
 
 Change severity or switch a rule off in the domain file (`rules:`), or in code:
 
@@ -247,7 +358,8 @@ FileOutput.WriteToDisk(files, @"C:\generated");
 ```
 
 `DomainLoader` also has `LoadFromText`, and a domain can be built in code with `Domain`,
-`ClassDescription`, `PropertyDescription` and `RelationDescription`.
+`ClassDescription`, `PropertyDescription`, `RelationDescription` and `EnumDescription` (with
+`EnumMemberDescription` and `StateTransition`).
 
 ## What gets generated
 
@@ -262,17 +374,21 @@ Default layout is `PerClass`: one file per class per unit. For `Order`:
 | `Repositories/OrderRepository.cs` (with `IOrderRepository`) | Repository | `CSharp/Repository` + `CSharp/IRepository` |
 | `Dtos/OrderDto.ts` | DtoInterface | `TypeScript/Dto` |
 | `Sales.Types.ts` (once per domain) | Types | `TypeScript/Types` |
+| `Enums/OrderStatus.cs` (one per enum) | Enum | `CSharp/Enum` |
+| `Enums/OrderStatus.ts` (one per enum) | Enum | `TypeScript/Enum` |
 
 Abstract classes get an entity and nothing else — a DTO or a repository for a base class is not a
 thing anybody wants. `Sales.Types.ts` declares a named TypeScript alias for every type that carries
 a length or a precision (`export type Money = number;`, `export type String256 = string;`) and the
-DTO interfaces import the aliases they use.
+DTO interfaces import the aliases they use. Enum files are written only for a domain that declares
+enums: a domain without them gets no `Enums/` folder at all.
 
 `OutputLayout.PerDomain` writes the whole domain as **one file per unit**:
 
 ```
 Sales.Entities.cs   Sales.Dtos.cs   Sales.Mappings.cs   Sales.Services.cs   Sales.Repositories.cs
-Sales.Types.ts      Sales.Dtos.ts
+Sales.Enums.cs
+Sales.Types.ts      Sales.Enums.ts  Sales.Dtos.ts
 ```
 
 Style notes on the C# output: DTOs are records with `{ get; init; }`, required members are
@@ -339,29 +455,37 @@ template name.
 
 ```
 CSharp/File      CSharp/Entity    CSharp/Dto      CSharp/Mapping
-CSharp/IService  CSharp/Service   CSharp/IRepository  CSharp/Repository
-TypeScript/File  TypeScript/Dto   TypeScript/Types
+CSharp/IService  CSharp/Service   CSharp/IRepository  CSharp/Repository   CSharp/Enum
+TypeScript/File  TypeScript/Dto   TypeScript/Types    TypeScript/Enum
 EfCore/Repository                 (embedded in ModelMint.Persistence.EfCore)
 ```
 
 `CSharp/File` and `TypeScript/File` are the wrappers: header, `#nullable enable`, usings or imports,
-the `namespace` statement, then either `{{ include fragment }}` once (`domain_scoped`) or once per
-class. A generator is a list of `GenerationUnit`s (folder, extension, suffix, which classes to skip,
-whether the file covers the whole domain), so a different set of layers is a list, not a code change.
+the `namespace` statement, then either `{{ include fragment }}` once (`domain_scoped`), once per enum
+(`enum_scoped`) or once per class. A generator is a list of `GenerationUnit`s (folder, extension,
+suffix, which classes to skip, whether the file covers the whole domain), so a different set of layers
+is a list, not a code change.
 
 Inside a fragment:
 
 - domain: `domain.name`, `domain.namespace`, `domain.description`, `domain.has_description`
-- file: `cls` (single class or null), `classes`, `is_whole_domain_file`, `domain_scoped`,
-  `unit`, `fragment`, `usings`, `file_header`, `type_aliases`
+- file: `cls` (single class or null), `classes`, `enums`, `is_whole_domain_file`, `domain_scoped`,
+  `enum_scoped`, `unit`, `fragment`, `usings`, `file_header`, `type_aliases`
 - class: `name`, `description`, `has_description`, `is_abstract`, `base_class_name`,
   `has_base_class`, `properties`, `mutable_properties` (computed ones left out), `relations`,
   `key_name`, `key_type`, `key_type_script`, `dto_name`, `mapping_name`, `service_name`,
   `service_interface_name`, `repository_name`, `repository_interface_name`
 - property: `name`, `type_name`, `type.csharp`, `type.sql`, `type.script`, `type.kind`,
-  `script_type`, `script_type_full`, `is_collection`, `is_required`, `is_optional`, `is_key`,
-  `is_computed`, `is_mutable`, `is_reference`, `needs_required`, `needs_null_initializer`,
-  `description`, `has_description`, `default_value`, `has_default_value`
+  `type.is_enum`, `script_type`, `script_type_full`, `is_collection`, `is_required`, `is_optional`,
+  `is_key`, `is_computed`, `is_mutable`, `is_reference`, `is_state`, `needs_required`,
+  `needs_null_initializer`, `description`, `has_description`, `default_value`, `has_default_value`
+- enum: `name`, `kind` (`enum` or `state`), `is_state`, `is_enum`, `description`, `has_description`,
+  `members`, `member_count`, `transitions`, `has_transitions`, `initial`, `has_initial`, `rules_name`
+  (the name of the rules class, `OrderStatusTransitions`)
+- enum member: `name`, `value` (written or taken from the position), `has_explicit_value`,
+  `description`, `has_description`
+- transition: `from`, `to` (list of member names), `target_count`, `is_final`, `description`,
+  `has_description`
 - relation: `name`, `target_class`, `target_dto_name`, `script_type_full`, `is_collection`,
   `is_required`, `is_optional`, `needs_null_initializer`, `backref_name`, `description`
 - context: `generate_comments`, `use_nullable`, `generate_relations`, `layout`, `options`
@@ -385,6 +509,9 @@ text and leaves the original untouched.
 - The EF extractor does not read indexes, check constraints, `HasDefaultValueSql` or sequences;
   `HasComputedColumnSql` is only reported through `ValueGeneratedOnAddOrUpdate`.
 - EF Core has no comment on navigations, so relation comments are empty in an extracted domain.
+- The EF extractor reads a CLR enum as an `integer`: an extracted domain has no enums of its own, so
+  an enum or a state that already lives in the database has to be described in the `enums:` section
+  before its rules exist.
 - Generated repositories use `DbSet.FindAsync` and `Entry(...).State = Modified` — enough for a
   starting point, not a full data access story (no concurrency tokens, no compiled queries).
 - No SQL DDL generator yet: `DataType.SqlName` is there, a schema writer is not.
