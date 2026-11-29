@@ -60,7 +60,7 @@ public static class CliRunner
 
 		var violations = new DomainValidator().Validate(domain!);
 
-		output.WriteLine($"Domain '{domain!.Name}': {domain.Classes.Count} classes, {domain.Types.KnownTypes.Count} data types.");
+		output.WriteLine($"Domain '{domain!.Name}': {domain.Classes.Count} classes, {domain.Types.KnownTypes.Count} data types{DescribeEnums(domain!)}.");
 
 		if (violations.Count == 0)
 		{
@@ -75,6 +75,22 @@ public static class CliRunner
 		output.WriteLine($"{errors} error(s), {violations.Count - errors} warning(s).");
 
 		return errors > 0 ? ExitValidation : ExitOk;
+	}
+
+	/// <summary>
+	/// The enums a domain declares, said only when it declares any; a reader of 'validate' also
+	/// learns how many of them are states.
+	/// </summary>
+	private static string DescribeEnums(Domain domain)
+	{
+		if (domain.Enums.Count == 0)
+			return "";
+
+		var states = domain.States.Count;
+
+		return states == 0
+				? $", {domain.Enums.Count} enums"
+				: $", {domain.Enums.Count} enums ({states} {(states == 1 ? "state" : "states")})";
 	}
 
 	private static int Generate(CliRequest request, TextWriter output, TextWriter error)

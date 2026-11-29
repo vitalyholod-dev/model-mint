@@ -238,6 +238,96 @@ public class CliRunnerTests
 		Assert.Empty(folder.GeneratedEntries());
 	}
 
+	[Fact]
+	public void TheEnumsOfADomainAreCountedAndItsStatesNamed()
+	{
+		using var folder = new TempFolder();
+		var domain = folder.WriteFile("sales.domain.yaml", CliSamples.SalesWithStates);
+
+		var (exitCode, output, error) = Run("validate", domain);
+
+		Assert.Equal(CliRunner.ExitOk, exitCode);
+		Assert.Contains("2 enums (1 state)", output);
+		Assert.Contains("No violations", output);
+		Assert.Equal(string.Empty, error.Trim());
+	}
+
+	[Fact]
+	public void AStateThatAllowsAnUnknownStateStopsValidationLikeAnyOtherError()
+	{
+		using var folder = new TempFolder();
+		var domain = folder.WriteFile(
+				"sales.domain.yaml",
+				CliSamples.SalesWithStates.Replace("to: [Paid, Cancelled]", "to: [Paid, Archived]"));
+		var outputDirectory = folder.Output;
+
+		var (exitCode, _, error) = Run("generate", domain, outputDirectory);
+
+		Assert.Equal(CliRunner.ExitValidation, exitCode);
+		Assert.Contains("state_transitions_are_known", error);
+		Assert.Empty(folder.GeneratedEntries());
+	}
+
+	[Fact]
+	public void GenerateWritesEveryEnumAndTheRulesOfAState()
+	{
+		using var folder = new TempFolder();
+		var domain = folder.WriteFile("sales.domain.yaml", CliSamples.SalesWithStates);
+		var outputDirectory = folder.Output;
+
+		var (exitCode, output, _) = Run("generate", domain, outputDirectory);
+
+		Assert.Equal(CliRunner.ExitOk, exitCode);
+		Assert.Contains("17 files written.", output);
+
+		var status = folder.ReadGenerated("Enums/OrderStatus.cs");
+		Assert.Contains("public enum OrderStatus", status);
+		Assert.Contains("Draft = 0,", status);
+		Assert.Contains("public static class OrderStatusTransitions", status);
+		Assert.Contains("public const OrderStatus Initial = OrderStatus.Draft;", status);
+		Assert.Contains("public static bool CanMoveTo(OrderStatus from, OrderStatus to)", status);
+
+		var payment = folder.ReadGenerated("Enums/PaymentMethod.cs");
+		Assert.Contains("public enum PaymentMethod", payment);
+		Assert.DoesNotContain("Transitions", payment);
+
+		var entity = folder.ReadGenerated("Entities/Order.cs");
+		Assert.Contains("public OrderStatus Status { get; set; }", entity);
+		Assert.Contains("public PaymentMethod? Payment { get; set; }", entity);
+
+		var dto = folder.ReadGenerated("Dtos/OrderDto.ts");
+		Assert.Contains("import { OrderStatus } from \"../Enums/OrderStatus\";", dto);
+		Assert.Contains("Status: OrderStatus;", dto);
+		Assert.True(folder.HasGenerated("Enums/OrderStatus.ts"));
+	}
+
+	[Fact]
+	public void TheDomainLayoutWritesEveryEnumOfTheDomainIntoOneFile()
+	{
+		using var folder = new TempFolder();
+		var domain = folder.WriteFile("sales.domain.yaml", CliSamples.SalesWithStates);
+		var outputDirectory = folder.Output;
+
+		var (exitCode, output, _) = Run("generate", domain, outputDirectory, "--layout", "per-domain");
+
+		Assert.Equal(CliRunner.ExitOk, exitCode);
+		Assert.Contains("9 files written.", output);
+
+		var enums = folder.ReadGenerated("Sales.Enums.cs");
+		Assert.Contains("public enum OrderStatus", enums);
+		Assert.Contains("public enum PaymentMethod", enums);
+		Assert.Contains("public static class OrderStatusTransitions", enums);
+
+		var types = folder.ReadGenerated("Sales.Enums.ts");
+		Assert.Contains("export enum OrderStatus", types);
+		Assert.Contains("export const orderStatusTransitions", types);
+
+		var dtos = folder.ReadGenerated("Sales.Dtos.ts");
+		Assert.Contains("from \"./Sales.Enums\"", dtos);
+
+		Assert.False(folder.HasGenerated("Enums/OrderStatus.cs"));
+	}
+
 	private static (int ExitCode, string Output, string Error) Run(params string[] args)
 	{
 		var output = new StringWriter();
