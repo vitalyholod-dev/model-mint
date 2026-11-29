@@ -88,6 +88,9 @@ secrets.json
 # Publish output
 publish/
 
+# Scratch of a local run: generated files tried out, throwaway compile checks
+.tmp/
+
 # Merge leftovers
 *.orig
 *.rej
