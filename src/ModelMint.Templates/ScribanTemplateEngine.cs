@@ -99,12 +99,14 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		root.Add("domain", BuildDomainObject(domain));
 		root.Add("classes", BuildClassObjects(domain, ClassesOf(model)));
 		root.Add("cls", model.Class is null ? null : BuildClassObject(domain, model.Class));
+		root.Add("enums", BuildEnumObjects(EnumsOf(model)));
 		root.Add("type_aliases", BuildTypeAliasObjects(model));
 
 		root.Add("unit", model.Unit);
 		root.Add("fragment", model.Fragment);
 		root.Add("is_whole_domain_file", model.Class is null);
 		root.Add("domain_scoped", model.DomainScoped);
+		root.Add("enum_scoped", model.EnumScoped);
 		root.Add("usings", model.Usings.ToList());
 		root.Add("file_header", model.FileHeader);
 
@@ -120,6 +122,9 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 
 	private static IReadOnlyList<ClassDescription> ClassesOf(TemplateModel model) =>
 			model.Classes ?? model.Domain.Classes;
+
+	private static IReadOnlyList<EnumDescription> EnumsOf(TemplateModel model) =>
+			model.Enums ?? model.Domain.Enums;
 
 	private static ScriptObject BuildDomainObject(Domain domain)
 	{
@@ -139,7 +144,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		var key = ResolveKey(domain, cls);
 		var keyType = key is null
 				? domain.Types.Resolve("guid")
-				: domain.Types.Resolve(key.Type);
+				: domain.ResolveType(key.Type);
 
 		var obj = new ScriptObject();
 		obj.Add("name", cls.Name);
@@ -189,7 +194,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 	private static ScriptObject BuildPropertyObject(Domain domain, PropertyDescription prop)
 	{
 		var obj = new ScriptObject();
-		var type = domain.Types.Resolve(prop.Type);
+		var type = domain.ResolveType(prop.Type);
 		var hasDefault = !string.IsNullOrWhiteSpace(prop.DefaultValue);
 		var reference = IsReferenceType(type);
 
@@ -201,6 +206,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		obj.Add("is_key", prop.IsKey);
 		obj.Add("is_computed", prop.IsComputed);
 		obj.Add("is_mutable", !prop.IsComputed);
+		obj.Add("is_state", prop.IsState);
 		obj.Add("is_reference", reference);
 		obj.Add("needs_required", prop.IsRequired && !prop.IsComputed && !prop.IsCollection && reference && !hasDefault);
 		obj.Add("needs_null_initializer", prop.IsRequired && prop.IsComputed && !prop.IsCollection && reference && !hasDefault);
@@ -232,6 +238,67 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		return obj;
 	}
 
+	private static List<ScriptObject> BuildEnumObjects(IEnumerable<EnumDescription> enums) =>
+			enums.Select(BuildEnumObject).ToList();
+
+	/// <summary>
+	/// What a template sees of one enum: its members with the number each is written with, the
+	/// moves a state allows, and the member a state starts in. Templates spell these out the same
+	/// way in C# and in TypeScript, so both languages count the members the same way.
+	/// </summary>
+	private static ScriptObject BuildEnumObject(EnumDescription enm)
+	{
+		var obj = new ScriptObject();
+		var initial = enm.InitialMember;
+
+		obj.Add("name", enm.Name);
+		obj.Add("kind", enm.IsState ? "state" : "enum");
+		obj.Add("is_state", enm.IsState);
+		obj.Add("is_enum", !enm.IsState);
+		obj.Add("description", enm.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(enm.Description));
+		obj.Add("members", enm.Members.Select((member, index) => BuildEnumMemberObject(enm, member, index)).ToList());
+		obj.Add("member_count", enm.Members.Count);
+		obj.Add("transitions", enm.Transitions.Select(transition => BuildTransitionObject(enm, transition)).ToList());
+		obj.Add("has_transitions", enm.Transitions.Count > 0);
+		obj.Add("initial", initial?.Name ?? string.Empty);
+		obj.Add("has_initial", initial is not null);
+
+		// Name of the companion a state gets for its rules; the enum name stays the type name.
+		obj.Add("rules_name", enm.Name + "Transitions");
+		return obj;
+	}
+
+	private static ScriptObject BuildEnumMemberObject(EnumDescription enm, EnumMemberDescription member, int index)
+	{
+		var obj = new ScriptObject();
+		obj.Add("name", member.Name);
+		obj.Add("value", enm.ValueAt(index));
+		obj.Add("has_explicit_value", member.Value is not null);
+		obj.Add("description", member.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(member.Description));
+		return obj;
+	}
+
+	private static ScriptObject BuildTransitionObject(EnumDescription enm, StateTransition transition)
+	{
+		var obj = new ScriptObject();
+		obj.Add("from", DeclaredMemberName(enm, transition.From));
+		obj.Add("to", transition.To.Select(target => DeclaredMemberName(enm, target)).ToList());
+		obj.Add("target_count", transition.To.Count);
+		obj.Add("is_final", transition.To.Count == 0);
+		obj.Add("description", transition.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(transition.Description));
+		return obj;
+	}
+
+	/// <summary>
+	/// Spelling of a member as the enum declares it, so that a description written in another case
+	/// still generates code that names the member correctly.
+	/// </summary>
+	private static string DeclaredMemberName(EnumDescription enm, string name) =>
+			enm.FindMember(name) is { } member ? member.Name : name;
+
 	private static ScriptObject BuildTypeObject(DataType type)
 	{
 		var obj = new ScriptObject();
@@ -244,6 +311,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		obj.Add("precision", type.Precision ?? 0);
 		obj.Add("scale", type.Scale ?? 0);
 		obj.Add("is_numeric", type.IsNumeric);
+		obj.Add("is_enum", type.IsEnum);
 		obj.Add("has_length_constraint", type.HasLengthConstraint);
 		obj.Add("needs_alias", NeedsAlias(type));
 		obj.Add("description", type.Description ?? string.Empty);
@@ -266,7 +334,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 	/// </summary>
 	private static string ScriptTypeOf(Domain domain, string typeName)
 	{
-		var type = domain.Types.Resolve(typeName);
+		var type = domain.ResolveType(typeName);
 		return NeedsAlias(type) ? ScriptHelpers.ToPascalCase(type.Name) : type.TypeScriptName;
 	}
 

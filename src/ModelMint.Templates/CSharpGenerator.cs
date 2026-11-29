@@ -6,9 +6,9 @@ namespace ModelMint.Templates;
 
 /// <summary>
 /// Generates the C# side of a domain: entities, transfer objects, mapping extensions, a service
-/// contract with its default implementation, and a repository contract with an in-memory store.
-/// Layout decides the file split: per class ("Entities/Customer.cs") or one file per unit for the
-/// whole domain ("Sales.Entities.cs").
+/// contract with its default implementation, a repository contract with an in-memory store, and a
+/// file for each enum and state the domain declares. Layout decides the file split: per class
+/// ("Entities/Customer.cs") or one file per unit for the whole domain ("Sales.Entities.cs").
 /// </summary>
 public sealed class CSharpGenerator : ICodeGenerator
 {
@@ -78,6 +78,19 @@ public sealed class CSharpGenerator : ICodeGenerator
 		}
 	];
 
+	/// <summary>
+	/// The unit for enums and states. It is not part of <see cref="Units"/>: enums are rendered
+	/// from the domain itself, not once per class.
+	/// </summary>
+	public static readonly GenerationUnit EnumUnit = new()
+	{
+		Name = "Enum",
+		Fragment = "CSharp/Enum",
+		Folder = "Enums",
+		Extension = ".cs",
+		Usings = ["System", "System.Collections.Generic", "System.Linq"]
+	};
+
 	private readonly ITemplateEngine _engine;
 	private readonly DomainValidator _validator;
 
@@ -101,7 +114,7 @@ public sealed class CSharpGenerator : ICodeGenerator
 	/// <inheritdoc />
 	public string Language => "CSharp";
 
-	/// <summary>The units this generator renders, in output order.</summary>
+	/// <summary>The per-class units this generator renders, in output order; enums come after them.</summary>
 	public static IReadOnlyList<GenerationUnit> Units => DefaultUnits;
 
 	/// <summary>Generate with the default generation context.</summary>
@@ -137,8 +150,61 @@ public sealed class CSharpGenerator : ICodeGenerator
 				files.Add(Render(unit, domain, context, header, scope, cls, unit.PathFor(cls)));
 		}
 
+		files.AddRange(RenderEnums(domain, context, header));
+
 		return files;
 	}
+
+	/// <summary>
+	/// Files for the enums of the domain: one file per enum in the per-class layout
+	/// ("Enums/OrderStatus.cs"), one file holding all of them in the per-domain layout
+	/// ("Sales.Enums.cs"). A domain without enums generates none.
+	/// </summary>
+	private List<GeneratedFile> RenderEnums(Domain domain, GenerationContext context, string header)
+	{
+		var files = new List<GeneratedFile>();
+
+		if (domain.Enums.Count == 0)
+			return files;
+
+		if (context.Layout == OutputLayout.PerDomain)
+		{
+			files.Add(RenderEnums(EnumUnit, domain, context, header, domain.Enums, owner: domain.Name, relativePath: EnumUnit.PathFor(domain)));
+			return files;
+		}
+
+		foreach (var enm in domain.Enums)
+			files.Add(RenderEnums(EnumUnit, domain, context, header, [enm], enm.Name, EnumUnit.PathFor(enm)));
+
+		return files;
+	}
+
+	private GeneratedFile RenderEnums(
+			GenerationUnit unit,
+			Domain domain,
+			GenerationContext context,
+			string header,
+			IReadOnlyList<EnumDescription> enums,
+			string owner,
+			string relativePath) =>
+			new()
+			{
+				RelativePath = relativePath,
+				Content = _engine.Render(FileTemplate, new TemplateModel
+				{
+					Domain = domain,
+					Context = context,
+					Unit = unit.Name,
+					Fragment = unit.Fragment,
+					FileHeader = header,
+					Enums = enums,
+					EnumScoped = true,
+					Usings = unit.Usings
+				}),
+				Unit = unit.Name,
+				Owner = owner,
+				Language = Language
+			};
 
 	private GeneratedFile Render(
 			GenerationUnit unit,

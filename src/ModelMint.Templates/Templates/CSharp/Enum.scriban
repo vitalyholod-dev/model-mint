@@ -1,0 +1,64 @@
+{{ if generate_comments && enm.has_description }}
+/// <summary>
+/// {{ enm.description }}
+/// </summary>
+{{ end }}
+public enum {{ enm.name }}
+{
+{{ for m in enm.members }}{{ if generate_comments && m.has_description }}
+    /// <summary>
+    /// {{ m.description }}
+    /// </summary>
+{{ end }}    {{ m.name }} = {{ m.value }},
+{{ end }}}
+
+{{ if enm.is_state }}
+{{ if generate_comments }}
+/// <summary>
+/// Rules for how <see cref="{{ enm.name }}"/> changes: the state it starts in and the moves it
+/// allows from each of its states.
+/// </summary>
+{{ end }}
+public static class {{ enm.rules_name }}
+{
+{{ if enm.has_initial }}{{ if generate_comments }}
+    /// <summary>
+    /// State every {{ enm.name }} starts in.
+    /// </summary>
+{{ end }}    public const {{ enm.name }} Initial = {{ enm.name }}.{{ enm.initial }};
+
+{{ end }}{{ if generate_comments }}
+    /// <summary>
+    /// Moves the description declares, as states each state leads to.
+    /// </summary>
+{{ end }}    private static readonly Dictionary<{{ enm.name }}, {{ enm.name }}[]> Allowed = new()
+    {
+{{ for t in enm.transitions }}        [{{ enm.name }}.{{ t.from }}] = {{ if t.is_final }}Array.Empty<{{ enm.name }}>(){{ else }}new {{ enm.name }}[] { {{ for to in t.to }}{{ enm.name }}.{{ to }}{{ if !for.last }}, {{ end }}{{ end }} }{{ end }},
+{{ end }}    };
+
+{{ if generate_comments }}
+    /// <summary>
+    /// States one allowed move leads to from the given one; none when the state is final.
+    /// </summary>
+{{ end }}    public static IReadOnlyList<{{ enm.name }}> AllowedFrom({{ enm.name }} from) =>
+            Allowed.TryGetValue(from, out var targets) ? targets : [];
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Whether the state may change into another one in a single move.
+    /// </summary>
+{{ end }}    public static bool CanMoveTo({{ enm.name }} from, {{ enm.name }} to) => AllowedFrom(from).Contains(to);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Throws when the move is not one of the states {{ enm.rules_name }} allows.
+    /// </summary>
+{{ end }}    public static void ThrowIfCanMoveTo({{ enm.name }} from, {{ enm.name }} to)
+    {
+        if (CanMoveTo(from, to))
+            return;
+
+        throw new InvalidOperationException($"Cannot move {nameof({{ enm.name }})}.{from} to {to}.");
+    }
+}
+{{ end }}

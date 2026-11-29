@@ -5,8 +5,8 @@ namespace ModelMint.Core.Generation;
 
 /// <summary>
 /// What a template renders: the domain, the classes the file covers, the single class when the
-/// file is about one class, and the unit fragment to include. Templates read "domain", "classes",
-/// "cls" and "fragment".
+/// file is about one class, the enums a file declares, and the unit fragment to include. Templates
+/// read "domain", "classes", "cls", "enums" and "fragment".
 /// </summary>
 public sealed class TemplateModel
 {
@@ -34,6 +34,15 @@ public sealed class TemplateModel
 
 	/// <summary>Classes a whole-domain file renders; null means every class of the domain.</summary>
 	public IReadOnlyList<ClassDescription>? Classes { get; init; }
+
+	/// <summary>Enums a file declares; null means every enum of the domain.</summary>
+	public IReadOnlyList<EnumDescription>? Enums { get; init; }
+
+	/// <summary>
+	/// True when the file is built out of enums instead of classes: the wrapper renders the fragment
+	/// once per enum of <see cref="Enums"/>.
+	/// </summary>
+	public bool EnumScoped { get; init; }
 
 	/// <summary>using directives the rendered file needs; empty for languages without them.</summary>
 	public IReadOnlyList<string> Usings { get; init; } = [];

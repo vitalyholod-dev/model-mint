@@ -34,5 +34,7 @@ public sealed record GenerationUnit
 
 	public string PathFor(ClassDescription cls) => $"{Folder}/{cls.Name}{Suffix}{Extension}";
 
+	public string PathFor(EnumDescription enm) => $"{Folder}/{enm.Name}{Suffix}{Extension}";
+
 	public string PathFor(Domain domain) => $"{domain.Name}.{Folder}{Extension}";
 }

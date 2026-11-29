@@ -1,0 +1,37 @@
+{{ if generate_comments && enm.has_description }}
+/**
+ * {{ enm.description }}
+ */
+{{ end }}
+export enum {{ enm.name }} {
+{{ for m in enm.members }}{{ if generate_comments && m.has_description }}
+    /** {{ m.description }} */
+{{ end }}    {{ m.name }} = {{ m.value }},
+{{ end }}}
+
+{{ if enm.is_state }}
+{{ if generate_comments }}
+/**
+ * States one allowed move leads to from the given one. A state with no entry here is final.
+ */
+{{ end }}
+export const {{ to_camel_case(enm.name) }}Transitions: Partial<Record<{{ enm.name }}, {{ enm.name }}[]>> = {
+{{ for t in enm.transitions }}    [{{ enm.name }}.{{ t.from }}]: [{{ for to in t.to }}{{ enm.name }}.{{ to }}{{ if !for.last }}, {{ end }}{{ end }}],
+{{ end }}};
+
+{{ if enm.has_initial }}{{ if generate_comments }}
+/** State every {{ enm.name }} starts in. */
+{{ end }}export const initial{{ enm.name }}: {{ enm.name }} = {{ enm.name }}.{{ enm.initial }};
+
+{{ end }}{{ if generate_comments }}
+/** States one allowed move leads to from the given one. */
+{{ end }}export function allowed{{ enm.name }}From(from: {{ enm.name }}): {{ enm.name }}[] {
+    return {{ to_camel_case(enm.name) }}Transitions[from] ?? [];
+}
+
+{{ if generate_comments }}
+/** Whether the state may change into another one in a single move. */
+{{ end }}export function canMove{{ enm.name }}(from: {{ enm.name }}, to: {{ enm.name }}): boolean {
+    return allowed{{ enm.name }}From(from).includes(to);
+}
+{{ end }}

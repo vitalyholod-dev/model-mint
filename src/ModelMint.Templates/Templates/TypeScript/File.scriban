@@ -6,6 +6,10 @@
 
 {{ if domain_scoped }}
 {{ include fragment }}
+{{ else if enum_scoped }}
+{{ for enm in enums }}
+{{ include fragment }}
+{{ end }}
 {{ else if is_whole_domain_file }}
 {{ for cls in classes }}
 {{ include fragment }}
