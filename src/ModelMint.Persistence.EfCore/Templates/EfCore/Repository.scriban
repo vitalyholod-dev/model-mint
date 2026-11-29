@@ -1,0 +1,57 @@
+{{ if generate_comments }}
+/// <summary>
+/// EF Core store for {{ cls.name }} on top of a <see cref="DbContext"/>. It implements the
+/// repository contract the domain generates, so a service never notices which store it was given.
+/// </summary>
+{{ end }}
+public sealed class {{ cls.name }}EfCoreRepository : {{ cls.repository_interface_name }}
+{
+    private readonly DbContext _context;
+    private readonly DbSet<{{ cls.name }}> _entities;
+
+    public {{ cls.name }}EfCoreRepository(DbContext context)
+    {
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _entities = context.Set<{{ cls.name }}>();
+    }
+
+    public async Task<{{ cls.name }}?> FindAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default) =>
+            await _entities.FindAsync(new object[] { {{ to_camel_case(cls.key_name) }} }, cancellationToken);
+
+    public async Task<IReadOnlyList<{{ cls.name }}>> ListAsync(CancellationToken cancellationToken = default) =>
+            await _entities.OrderBy(item => item.{{ cls.key_name }}).ToListAsync(cancellationToken);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Saves the change and returns the tracked instance, so a generated key is visible to the caller.
+    /// </summary>
+{{ end }}
+    public async Task<{{ cls.name }}> AddAsync({{ cls.name }} entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        await _entities.AddAsync(entity, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+        return entity;
+    }
+
+    public async Task<{{ cls.name }}> UpdateAsync({{ cls.name }} entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        _context.Entry(entity).State = EntityState.Modified;
+        await _context.SaveChangesAsync(cancellationToken);
+        return entity;
+    }
+
+    public async Task<bool> DeleteAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default)
+    {
+        var entity = await _entities.FindAsync(new object[] { {{ to_camel_case(cls.key_name) }} }, cancellationToken);
+        if (entity is null)
+            return false;
+
+        _entities.Remove(entity);
+        await _context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+}

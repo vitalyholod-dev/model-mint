@@ -1,0 +1,15 @@
+{{ file_header }}
+
+{{ for line in usings }}
+{{ line }}
+{{ end }}
+
+{{ if domain_scoped }}
+{{ include fragment }}
+{{ else if is_whole_domain_file }}
+{{ for cls in classes }}
+{{ include fragment }}
+{{ end }}
+{{ else }}
+{{ include fragment }}
+{{ end }}

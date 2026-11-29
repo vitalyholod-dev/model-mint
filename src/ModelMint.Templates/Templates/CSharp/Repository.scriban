@@ -1,0 +1,40 @@
+{{ include "CSharp/IRepository" }}
+
+{{ if generate_comments && cls.has_description }}
+/// <summary>
+/// In-memory {{ cls.name }} store. Replace it with the adapter of your database; the
+/// interface it implements stays the same.
+/// </summary>
+{{ end }}
+public sealed class {{ cls.repository_name }} : {{ cls.repository_interface_name }}
+{
+    private readonly ConcurrentDictionary<{{ cls.key_type }}, {{ cls.name }}> _store = new();
+
+    public Task<{{ cls.name }}?> FindAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_store.TryGetValue({{ to_camel_case(cls.key_name) }}, out var entity) ? entity : null);
+
+    public Task<IReadOnlyList<{{ cls.name }}>> ListAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<{{ cls.name }}>>(_store.Values.OrderBy(item => item.{{ cls.key_name }}).ToList());
+
+    public Task<{{ cls.name }}> AddAsync({{ cls.name }} entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        _store[entity.{{ cls.key_name }}] = entity;
+        return Task.FromResult(entity);
+    }
+
+    public Task<{{ cls.name }}> UpdateAsync({{ cls.name }} entity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        if (!_store.ContainsKey(entity.{{ cls.key_name }}))
+            throw new InvalidOperationException("{{ cls.name }} with key " + entity.{{ cls.key_name }} + " is not stored.");
+
+        _store[entity.{{ cls.key_name }}] = entity;
+        return Task.FromResult(entity);
+    }
+
+    public Task<bool> DeleteAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_store.TryRemove({{ to_camel_case(cls.key_name) }}, out _));
+}

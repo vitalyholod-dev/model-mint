@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <RootNamespace>ModelMint.Persistence.EfCore</RootNamespace>
-    <Description>EF Core adapter for ModelMint — extracts model descriptors from EF Core IModel</Description>
+    <Description>EF Core adapter for ModelMint — reads an EF Core model into a domain and generates DbContext-backed repositories</Description>
     <PackageId>ModelMint.Persistence.EfCore</PackageId>
     <Version>0.1.0</Version>
   </PropertyGroup>
@@ -14,6 +14,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ModelMint.Core\ModelMint.Core.csproj" />
+    <ProjectReference Include="..\ModelMint.Templates\ModelMint.Templates.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Templates\**\*.scriban" />
   </ItemGroup>
 
 </Project>

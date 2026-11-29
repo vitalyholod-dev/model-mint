@@ -1,0 +1,12 @@
+{{ if generate_comments }}
+/**
+ * Semantic types the {{ domain.name }} domain works with.
+ */
+{{ end }}
+{{ for alias in type_aliases }}
+{{ if generate_comments && alias.description }}
+/** {{ alias.description }} */
+{{ end }}
+export type {{ to_pascal_case(alias.name) }} = {{ alias.typescript }};
+
+{{ end }}

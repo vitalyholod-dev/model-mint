@@ -1,0 +1,50 @@
+{{ include "CSharp/IService" }}
+
+{{ if generate_comments && cls.has_description }}
+/// <summary>
+/// Default {{ cls.name }} service on top of <see cref="{{ cls.repository_interface_name }}"/>.
+/// </summary>
+{{ end }}
+public sealed class {{ cls.service_name }} : {{ cls.service_interface_name }}
+{
+    private readonly {{ cls.repository_interface_name }} _repository;
+
+    public {{ cls.service_name }}({{ cls.repository_interface_name }} repository)
+    {
+        _repository = repository;
+    }
+
+    public async Task<{{ cls.dto_name }}?> GetAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default)
+    {
+        var entity = await _repository.FindAsync({{ to_camel_case(cls.key_name) }}, cancellationToken).ConfigureAwait(false);
+        return entity is null ? null : entity.ToDto();
+    }
+
+    public async Task<IReadOnlyList<{{ cls.dto_name }}>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        var entities = await _repository.ListAsync(cancellationToken).ConfigureAwait(false);
+        return entities.Select(entity => entity.ToDto()).ToList();
+    }
+
+    public async Task<{{ cls.dto_name }}> CreateAsync({{ cls.dto_name }} input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        var entity = await _repository.AddAsync(input.FromDto(), cancellationToken).ConfigureAwait(false);
+        return entity.ToDto();
+    }
+
+    public async Task<{{ cls.dto_name }}> UpdateAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, {{ cls.dto_name }} input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        var entity = input.FromDto();
+        entity.{{ cls.key_name }} = {{ to_camel_case(cls.key_name) }};
+
+        var stored = await _repository.UpdateAsync(entity, cancellationToken).ConfigureAwait(false);
+        return stored.ToDto();
+    }
+
+    public async Task<bool> DeleteAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default) =>
+            await _repository.DeleteAsync({{ to_camel_case(cls.key_name) }}, cancellationToken).ConfigureAwait(false);
+}

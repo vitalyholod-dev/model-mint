@@ -1,16 +1,24 @@
-using ModelMint.Core;
+using System.Text;
+using ModelMint.Core.Domains;
+using ModelMint.Core.Generation;
+using ModelMint.Core.Types;
 using Scriban;
 using Scriban.Parsing;
 using Scriban.Runtime;
+using Scriban.Syntax;
 
 namespace ModelMint.Templates;
 
 /// <summary>
-/// Scriban-backed implementation of <see cref="ITemplateEngine"/>.
-/// Loads .scriban templates from embedded resources.
+/// Scriban-backed <see cref="ITemplateEngine"/>. Templates are embedded resources addressed
+/// as "CSharp/Entity". A template can pull another one in with <c>include</c>, which is how a
+/// file wrapper assembles one class or the whole domain out of the same fragment.
 /// </summary>
 public sealed class ScribanTemplateEngine : ITemplateEngine
 {
+	private const string ResourcePrefix = "ModelMint.Templates.Templates.";
+
+	private readonly Dictionary<string, string> _sources = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, Template> _templates = new(StringComparer.OrdinalIgnoreCase);
 	private readonly ScriptObject _globalMembers;
 
@@ -22,142 +30,342 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 	}
 
 	/// <inheritdoc />
-	public string Render(string templateName, IModelDescriptor model, GenerationContext context)
+	public IReadOnlyCollection<string> TemplateNames => _templates.Keys;
+
+	/// <summary>
+	/// Returns an engine that knows one more template, parsed from the given source. Another
+	/// project uses it to contribute a fragment ("EfCore/Repository") to the shared file wrapper
+	/// instead of editing the built-in set.
+	/// </summary>
+	public ScribanTemplateEngine WithTemplate(string templateName, string source)
 	{
-		if (!_templates.TryGetValue(templateName, out var template))
-			throw new KeyNotFoundException($"Template '{templateName}' is not registered. Available: {string.Join(", ", _templates.Keys)}");
+		ArgumentException.ThrowIfNullOrWhiteSpace(templateName);
+		ArgumentNullException.ThrowIfNull(source);
 
-		return RenderTemplate(template, model, context);
-	}
-
-	/// <inheritdoc />
-	public string RenderRaw(string templateContent, IModelDescriptor model, GenerationContext context)
-	{
-		var template = Template.Parse(templateContent);
-		if (template is null)
-			throw new InvalidOperationException("Failed to parse template.");
-
-		return RenderTemplate(template, model, context);
-	}
-
-	/// <inheritdoc />
-	public IReadOnlyCollection<string> GetTemplateNames() => _templates.Keys;
-
-	// ─── Private helpers ───────────────────────────────────────────────
-
-	private string RenderTemplate(Template template, IModelDescriptor model, GenerationContext context)
-	{
-		var scriptObject = BuildScriptObject(model, context);
-
-		var templateContext = new TemplateContext();
-		templateContext.PushGlobal(_globalMembers);
-		templateContext.PushGlobal(scriptObject);
-
-		var result = template.Render(templateContext);
-
-		if (template.HasErrors)
+		var parsed = Template.Parse(source);
+		if (parsed is null || parsed.HasErrors)
 			throw new InvalidOperationException(
-					$"Template rendering failed:\n{string.Join("\n", template.Messages.Where(m => m.Type == ParserMessageType.Error))}");
+					$"Template '{templateName}' does not parse:\n" + string.Join("\n", parsed?.Messages ?? []));
 
-		return result;
+		var extended = new ScribanTemplateEngine();
+		foreach (var (name, knownSource) in _sources)
+			extended._sources[name] = knownSource;
+		foreach (var (name, template) in _templates)
+			extended._templates[name] = template;
+
+		extended._sources[templateName] = source;
+		extended._templates[templateName] = parsed;
+		return extended;
 	}
+
+	/// <inheritdoc />
+	public bool HasTemplate(string templateName) => _templates.ContainsKey(templateName);
+
+	/// <inheritdoc />
+	public string Render(string templateName, TemplateModel model)
+	{
+		ArgumentNullException.ThrowIfNull(model);
+		if (!_templates.TryGetValue(templateName, out var template))
+			throw new KeyNotFoundException(
+					$"Template '{templateName}' is not registered. Available: {string.Join(", ", TemplateNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))}.");
+
+		var context = new TemplateContext
+		{
+			TemplateLoader = new EmbeddedTemplateLoader(_sources)
+		};
+
+		context.PushGlobal(_globalMembers);
+		context.PushGlobal(BuildScriptObject(model));
+
+		try
+		{
+			var rendered = template.Render(context);
+			return TemplateOutput.Normalize(rendered);
+		}
+		catch (ScriptRuntimeException exception)
+		{
+			throw new InvalidOperationException(
+					$"Template '{templateName}' failed to render: {exception.Message}", exception);
+		}
+	}
+
+	// ─── Script model exposed to templates ─────────────────────────────
+
+	private static ScriptObject BuildScriptObject(TemplateModel model)
+	{
+		var root = new ScriptObject();
+		var domain = model.Domain;
+
+		root.Add("domain", BuildDomainObject(domain));
+		root.Add("classes", BuildClassObjects(domain, ClassesOf(model)));
+		root.Add("cls", model.Class is null ? null : BuildClassObject(domain, model.Class));
+		root.Add("type_aliases", BuildTypeAliasObjects(model));
+
+		root.Add("unit", model.Unit);
+		root.Add("fragment", model.Fragment);
+		root.Add("is_whole_domain_file", model.Class is null);
+		root.Add("domain_scoped", model.DomainScoped);
+		root.Add("usings", model.Usings.ToList());
+		root.Add("file_header", model.FileHeader);
+
+		var context = model.Context;
+		root.Add("generate_comments", context.GenerateComments);
+		root.Add("use_nullable", context.UseNullableAnnotations);
+		root.Add("generate_relations", context.GenerateRelations);
+		root.Add("layout", context.Layout == OutputLayout.PerDomain ? "per_domain" : "per_class");
+		root.Add("options", BuildOptionsObject(context));
+
+		return root;
+	}
+
+	private static IReadOnlyList<ClassDescription> ClassesOf(TemplateModel model) =>
+			model.Classes ?? model.Domain.Classes;
+
+	private static ScriptObject BuildDomainObject(Domain domain)
+	{
+		var obj = new ScriptObject();
+		obj.Add("name", domain.Name);
+		obj.Add("namespace", domain.Namespace);
+		obj.Add("description", domain.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(domain.Description));
+		return obj;
+	}
+
+	private static List<ScriptObject> BuildClassObjects(Domain domain, IEnumerable<ClassDescription> classes) =>
+			classes.Select(cls => BuildClassObject(domain, cls)).ToList();
+
+	private static ScriptObject BuildClassObject(Domain domain, ClassDescription cls)
+	{
+		var key = ResolveKey(domain, cls);
+		var keyType = key is null
+				? domain.Types.Resolve("guid")
+				: domain.Types.Resolve(key.Type);
+
+		var obj = new ScriptObject();
+		obj.Add("name", cls.Name);
+		obj.Add("description", cls.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(cls.Description));
+		obj.Add("is_abstract", cls.IsAbstract);
+		obj.Add("base_class_name", cls.BaseClassName ?? string.Empty);
+		obj.Add("has_base_class", !string.IsNullOrWhiteSpace(cls.BaseClassName));
+		obj.Add("properties", cls.Properties.Select(prop => BuildPropertyObject(domain, prop)).ToList());
+		obj.Add("mutable_properties", cls.Properties.Where(prop => !prop.IsComputed).Select(prop => BuildPropertyObject(domain, prop)).ToList());
+		obj.Add("relations", cls.Relations.Select(rel => BuildRelationObject(rel)).ToList());
+		obj.Add("key_name", key?.Name ?? "Id");
+		obj.Add("key_type", keyType.CSharpName);
+		obj.Add("key_type_script", keyType.TypeScriptName);
+
+		// Names the unit templates build code under; the domain namespace comes from the domain.
+		obj.Add("dto_name", cls.Name + "Dto");
+		obj.Add("mapping_name", cls.Name + "Mapping");
+		obj.Add("service_name", cls.Name + "Service");
+		obj.Add("service_interface_name", "I" + cls.Name + "Service");
+		obj.Add("repository_name", cls.Name + "Repository");
+		obj.Add("repository_interface_name", "I" + cls.Name + "Repository");
+
+		return obj;
+	}
+
+	/// <summary>
+	/// The key of a class, taken from the class itself or from the nearest base class of the same
+	/// domain: an entity that inherits its identifier from "AuditedEntity" still gets a key name
+	/// and a key type in its service and repository.
+	/// </summary>
+	private static PropertyDescription? ResolveKey(Domain domain, ClassDescription cls)
+	{
+		var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+		for (var current = cls; current is not null && seen.Add(current.Name);
+				current = current.BaseClassName is null ? null : domain.FindClass(current.BaseClassName))
+		{
+			var key = current.Properties.FirstOrDefault(prop => prop.IsKey);
+			if (key is not null)
+				return key;
+		}
+
+		return null;
+	}
+
+	private static ScriptObject BuildPropertyObject(Domain domain, PropertyDescription prop)
+	{
+		var obj = new ScriptObject();
+		var type = domain.Types.Resolve(prop.Type);
+		var hasDefault = !string.IsNullOrWhiteSpace(prop.DefaultValue);
+		var reference = IsReferenceType(type);
+
+		obj.Add("name", prop.Name);
+		obj.Add("type_name", prop.Type);
+		obj.Add("is_collection", prop.IsCollection);
+		obj.Add("is_required", prop.IsRequired);
+		obj.Add("is_optional", !prop.IsRequired);
+		obj.Add("is_key", prop.IsKey);
+		obj.Add("is_computed", prop.IsComputed);
+		obj.Add("is_mutable", !prop.IsComputed);
+		obj.Add("is_reference", reference);
+		obj.Add("needs_required", prop.IsRequired && !prop.IsComputed && !prop.IsCollection && reference && !hasDefault);
+		obj.Add("needs_null_initializer", prop.IsRequired && prop.IsComputed && !prop.IsCollection && reference && !hasDefault);
+		obj.Add("description", prop.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(prop.Description));
+		obj.Add("default_value", prop.DefaultValue ?? string.Empty);
+		obj.Add("has_default_value", hasDefault);
+		obj.Add("type", BuildTypeObject(type));
+		obj.Add("script_type", ScriptTypeOf(domain, prop.Type));
+		obj.Add("script_type_full", prop.IsCollection ? ScriptTypeOf(domain, prop.Type) + "[]" : ScriptTypeOf(domain, prop.Type));
+		return obj;
+	}
+
+	private static ScriptObject BuildRelationObject(RelationDescription rel)
+	{
+		var obj = new ScriptObject();
+		obj.Add("name", rel.Name);
+		obj.Add("target_class", rel.TargetClass);
+		obj.Add("target_dto_name", rel.TargetClass + "Dto");
+		obj.Add("script_type", rel.TargetClass + "Dto");
+		obj.Add("script_type_full", rel.IsCollection ? rel.TargetClass + "Dto[]" : rel.TargetClass + "Dto");
+		obj.Add("is_collection", rel.IsCollection);
+		obj.Add("is_required", rel.IsRequired);
+		obj.Add("is_optional", !rel.IsRequired);
+		obj.Add("needs_null_initializer", rel.IsRequired && !rel.IsCollection);
+		obj.Add("backref_name", rel.BackrefName ?? string.Empty);
+		obj.Add("description", rel.Description ?? string.Empty);
+		obj.Add("has_description", !string.IsNullOrWhiteSpace(rel.Description));
+		return obj;
+	}
+
+	private static ScriptObject BuildTypeObject(DataType type)
+	{
+		var obj = new ScriptObject();
+		obj.Add("name", type.Name);
+		obj.Add("kind", type.Kind.ToString().ToLowerInvariant());
+		obj.Add("csharp", type.CSharpName);
+		obj.Add("typescript", type.TypeScriptName);
+		obj.Add("sql", type.SqlName);
+		obj.Add("max_length", type.MaxLength ?? 0);
+		obj.Add("precision", type.Precision ?? 0);
+		obj.Add("scale", type.Scale ?? 0);
+		obj.Add("is_numeric", type.IsNumeric);
+		obj.Add("has_length_constraint", type.HasLengthConstraint);
+		obj.Add("needs_alias", NeedsAlias(type));
+		obj.Add("description", type.Description ?? string.Empty);
+		return obj;
+	}
+
+	/// <summary>
+	/// A type earns a name of its own in the generated file when it carries a constraint the
+	/// target language cannot express inline: a maximum length, or a precision and scale.
+	/// </summary>
+	private static bool NeedsAlias(DataType type) => type.HasLengthConstraint || type.Precision is not null;
+
+	/// <summary>Whether C# has to see this type as a reference type that deserves a null strategy.</summary>
+	private static bool IsReferenceType(DataType type) =>
+			type.Kind is TypeKind.String or TypeKind.Text or TypeKind.Binary;
+
+	/// <summary>
+	/// The name a script language writes for a semantic type: its own name when it carries a
+	/// constraint TypeScript has to spell out, otherwise the plain script name of the type.
+	/// </summary>
+	private static string ScriptTypeOf(Domain domain, string typeName)
+	{
+		var type = domain.Types.Resolve(typeName);
+		return NeedsAlias(type) ? ScriptHelpers.ToPascalCase(type.Name) : type.TypeScriptName;
+	}
+
+	private static List<ScriptObject> BuildTypeAliasObjects(TemplateModel model) =>
+			model.TypeAliases
+					.Select(type =>
+					{
+						var obj = new ScriptObject();
+						obj.Add("name", type.Name);
+						obj.Add("kind", type.Kind.ToString().ToLowerInvariant());
+						obj.Add("csharp", type.CSharpName);
+						obj.Add("typescript", type.TypeScriptName);
+						obj.Add("sql", type.SqlName);
+						obj.Add("max_length", type.MaxLength ?? 0);
+						obj.Add("precision", type.Precision ?? 0);
+						obj.Add("scale", type.Scale ?? 0);
+						obj.Add("description", type.Description ?? string.Empty);
+						return obj;
+					})
+					.ToList();
+
+	private static ScriptObject BuildOptionsObject(GenerationContext context)
+	{
+		var obj = new ScriptObject();
+		foreach (var (key, value) in context.Options)
+			obj.Add(key, value);
+
+		return obj;
+	}
+
+	// ─── Template loading ──────────────────────────────────────────────
 
 	private void LoadEmbeddedTemplates()
 	{
 		var assembly = typeof(ScribanTemplateEngine).Assembly;
-		var resourceNames = assembly.GetManifestResourceNames()
-				.Where(n => n.EndsWith(".scriban", StringComparison.OrdinalIgnoreCase));
 
-		foreach (var resourceName in resourceNames)
+		foreach (var resourceName in assembly.GetManifestResourceNames()
+				.Where(name => name.EndsWith(".scriban", StringComparison.OrdinalIgnoreCase)))
 		{
-			// Convert "ModelMint.Templates.Templates.Entity.Entity.scriban" → "Entity/Entity"
-			var templateName = resourceName
-					.Replace("ModelMint.Templates.Templates.", "")
-					.Replace(".scriban", "")
-					.Replace('.', '/');
+			// "ModelMint.Templates.Templates.CSharp.Entity.scriban" -> "CSharp/Entity"
+			var templateName = resourceName[ResourcePrefix.Length..].Replace(".scriban", "").Replace('.', '/');
 
 			using var stream = assembly.GetManifestResourceStream(resourceName);
-			if (stream is null) continue;
+			if (stream is null)
+				throw new InvalidOperationException($"Embedded template '{resourceName}' could not be opened.");
 
-			using var reader = new StreamReader(stream);
-			var content = reader.ReadToEnd();
-			var template = Template.Parse(content);
+			var source = new StreamReader(stream).ReadToEnd();
+			var template = Template.Parse(source);
 
-			if (template is null)
-				throw new InvalidOperationException($"Failed to parse embedded template '{templateName}'.");
+			if (template is null || template.HasErrors)
+			{
+				throw new InvalidOperationException(
+						$"Embedded template '{templateName}' does not parse:\n"
+						+ string.Join("\n", template?.Messages ?? []));
+			}
 
+			_sources[templateName] = source;
 			_templates[templateName] = template;
 		}
 	}
 
-	private ScriptObject BuildScriptObject(IModelDescriptor model, GenerationContext context)
+	private sealed class EmbeddedTemplateLoader : ITemplateLoader
 	{
-		var obj = new ScriptObject();
+		private readonly Dictionary<string, string> _sources;
 
-		// Model
-		obj.Add("name", model.Name);
-		obj.Add("namespace", model.Namespace);
-		obj.Add("is_abstract", model.IsAbstract);
-		obj.Add("base_type", model.BaseTypeName);
-		obj.Add("properties", model.Properties.Select(ToPropertyObject).ToList());
-		obj.Add("relations", model.Relations.Select(ToRelationObject).ToList());
-		obj.Add("metadata", model.Metadata);
+		public EmbeddedTemplateLoader(Dictionary<string, string> sources) => _sources = sources;
 
-		// Context
-		obj.Add("root_namespace", context.RootNamespace);
-		obj.Add("generate_xml_docs", context.GenerateXmlDocs);
-		obj.Add("use_nullable", context.UseNullableReferenceTypes);
-		obj.Add("file_header", context.FileHeader);
-		obj.Add("options", context.Options);
+		public string GetPath(TemplateContext context, SourceSpan callerSpan, string templatePath) => templatePath;
 
-		return obj;
+		public string? Load(TemplateContext context, SourceSpan callerSpan, string templatePath)
+		{
+			if (!_sources.TryGetValue(templatePath, out var source))
+			{
+				throw new InvalidOperationException(
+						$"Template '{templatePath}' included from another template is not registered. "
+						+ $"Available: {string.Join(", ", _sources.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))}.");
+			}
+
+			return source;
+		}
+
+		public ValueTask<string?> LoadAsync(TemplateContext context, SourceSpan callerSpan, string templatePath) =>
+				new(Load(context, callerSpan, templatePath));
 	}
 
-	private static ScriptObject ToPropertyObject(IPropertyDescriptor p)
-	{
-		var obj = new ScriptObject();
-		obj.Add("name", p.Name);
-		obj.Add("type_name", p.TypeName);
-		obj.Add("is_nullable", p.IsNullable);
-		obj.Add("is_primary_key", p.IsPrimaryKey);
-		obj.Add("is_foreign_key", p.IsForeignKey);
-		obj.Add("max_length", p.MaxLength);
-		obj.Add("default_value", p.DefaultValue);
-		obj.Add("is_read_only", p.IsReadOnly);
-		obj.Add("is_computed", p.IsComputed);
-		return obj;
-	}
+	// Scriban exposes public static methods of a type as template functions; the renamer gives them
+	// the snake_case spelling templates use.
+	private static readonly Dictionary<string, string> HelperNames =
+			new(StringComparer.Ordinal)
+			{
+				[nameof(ScriptHelpers.ToCamelCase)] = "to_camel_case",
+				[nameof(ScriptHelpers.ToPascalCase)] = "to_pascal_case",
+				[nameof(ScriptHelpers.Pluralize)] = "pluralize",
+				[nameof(ScriptHelpers.Singularize)] = "singularize"
+			};
 
-	private static ScriptObject ToRelationObject(IRelationDescriptor r)
-	{
-		var obj = new ScriptObject();
-		obj.Add("name", r.Name);
-		obj.Add("target_type", r.TargetTypeName);
-		obj.Add("is_collection", r.IsCollection);
-		obj.Add("is_required", r.IsRequired);
-		obj.Add("is_inverse", r.IsInverse);
-		obj.Add("foreign_key", r.ForeignKeyName);
-		return obj;
-	}
-
-	private void RegisterGlobalFunctions()
-	{
-		_globalMembers.Add("to_camel_case", (string s) =>
-				string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s[1..]);
-
-		_globalMembers.Add("to_pascal_case", (string s) =>
-				string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..]);
-
-		_globalMembers.Add("pluralize", (string s) =>
-				s.EndsWith("y", StringComparison.OrdinalIgnoreCase)
-						? s[..^1] + "ies"
-						: s + "s");
-
-		_globalMembers.Add("singularize", (string s) =>
-				s.EndsWith("ies", StringComparison.OrdinalIgnoreCase)
-						? s[..^3] + "y"
-						: s.EndsWith("s", StringComparison.OrdinalIgnoreCase)
-								? s[..^1]
-								: s);
-	}
+	private void RegisterGlobalFunctions() =>
+			_globalMembers.Import(
+					typeof(ScriptHelpers),
+					member => HelperNames.ContainsKey(member.Name),
+					member => HelperNames.TryGetValue(member.Name, out var templateName) ? templateName : member.Name);
 }

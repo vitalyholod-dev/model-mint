@@ -1,0 +1,37 @@
+{{ if generate_comments }}
+/// <summary>
+/// Maps {{ cls.name }} to and from {{ cls.dto_name }}.
+/// </summary>
+{{ end }}
+public static class {{ cls.mapping_name }}
+{
+{{ if generate_comments }}
+    /// <summary>
+    /// Turns an entity into its transfer object. Computed properties travel too.
+    /// </summary>
+{{ end }}
+    public static {{ cls.dto_name }} ToDto(this {{ cls.name }} source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        return new {{ cls.dto_name }}
+        {
+{{ for prop in cls.properties }}            {{ prop.name }} = {{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.ToList(){{ else }}source.{{ prop.name }}.ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ end }},
+{{ end }}        };
+    }
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Turns a transfer object into a new entity. Computed properties are left to the store.
+    /// </summary>
+{{ end }}
+    public static {{ cls.name }} FromDto(this {{ cls.dto_name }} source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        return new {{ cls.name }}
+        {
+{{ for prop in cls.mutable_properties }}            {{ prop.name }} = {{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.ToList(){{ else }}source.{{ prop.name }}.ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ end }},
+{{ end }}        };
+    }
+}

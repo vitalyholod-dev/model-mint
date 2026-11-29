@@ -1,0 +1,42 @@
+{{ if generate_comments && cls.has_description }}
+/// <summary>
+/// Where {{ cls.description }} are stored and read.
+/// </summary>
+{{ end }}
+public interface {{ cls.repository_interface_name }}
+{
+{{ if generate_comments }}
+    /// <summary>
+    /// Finds one {{ cls.name }} by its key, or null when it is not there.
+    /// </summary>
+{{ end }}
+    Task<{{ cls.name }}?> FindAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Reads every {{ cls.name }} of the domain.
+    /// </summary>
+{{ end }}
+    Task<IReadOnlyList<{{ cls.name }}>> ListAsync(CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Stores a new {{ cls.name }}.
+    /// </summary>
+{{ end }}
+    Task<{{ cls.name }}> AddAsync({{ cls.name }} entity, CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Overwrites the stored copy of a {{ cls.name }}.
+    /// </summary>
+{{ end }}
+    Task<{{ cls.name }}> UpdateAsync({{ cls.name }} entity, CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Removes a {{ cls.name }} by its key; reports whether anything was removed.
+    /// </summary>
+{{ end }}
+    Task<bool> DeleteAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default);
+}

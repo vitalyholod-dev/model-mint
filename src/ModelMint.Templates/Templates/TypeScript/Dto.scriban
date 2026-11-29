@@ -1,0 +1,23 @@
+{{ if generate_comments && cls.has_description }}
+/**
+ * {{ cls.description }}
+ */
+{{ end }}
+export interface {{ cls.dto_name }} {
+{{ for prop in cls.properties }}
+{{ if generate_comments && prop.has_description }}
+    /** {{ prop.description }} */
+{{ end }}
+    {{ prop.name }}{{ if prop.is_optional }}?{{ end }}: {{ prop.script_type_full }};
+
+{{ end }}
+{{ if generate_relations }}
+{{ for rel in cls.relations }}
+{{ if generate_comments && rel.has_description }}
+    /** {{ rel.description }} */
+{{ end }}
+    {{ rel.name }}{{ if rel.is_optional }}?{{ end }}: {{ rel.script_type_full }};
+
+{{ end }}
+{{ end }}
+}

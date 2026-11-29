@@ -1,0 +1,154 @@
+# The Sales domain: what an order is, described once and generated everywhere.
+name: Sales
+namespace: Acme.Sales
+description: Customers place orders that carry product lines.
+
+# Data types this domain adds on top of the built-in ones. A type says what it means,
+# and each language gets the name that fits it.
+types:
+  - name: sku
+    kind: string
+    max_length: 32
+    description: Product stock keeping unit.
+
+  - name: quantity
+    kind: integer
+    description: Whole number of pieces.
+
+# Built-in rules can be switched off, or given another severity.
+rules:
+  all_members_documented: warning
+  primary_key_per_class: error
+
+classes:
+  - name: AuditedEntity
+    description: Base class with the audit stamps every stored entity shares.
+    abstract: true
+    properties:
+      - name: CreatedAt
+        type: datetime
+        required: true
+        description: When the row was created.
+
+      - name: UpdatedAt
+        type: datetime
+        description: When the row last changed.
+
+  - name: Customer
+    description: A person or a company that orders from us.
+    properties:
+      - name: Id
+        type: id
+        key: true
+        required: true
+        description: Identifier of the customer.
+
+      - name: FullName
+        type: string256
+        required: true
+        description: Full name as the customer wrote it.
+
+      - name: Email
+        type: string256
+        description: Contact address; may be missing.
+
+      - name: Tags
+        type: string64
+        collection: true
+        description: Free-form labels used for search.
+
+      - name: IsVip
+        type: bool
+        required: true
+        default: "false"
+        description: Whether the customer gets priority handling.
+
+    relations:
+      - name: Orders
+        target: Order
+        cardinality: many
+        backref: Customer
+        description: Orders this customer placed.
+
+  - name: Order
+    description: One order placed by a customer.
+    base: AuditedEntity
+    properties:
+      - name: Id
+        type: id
+        key: true
+        required: true
+        description: Identifier of the order.
+
+      - name: Number
+        type: string32
+        required: true
+        description: Human readable order number.
+
+      - name: Total
+        type: money
+        required: true
+        description: Sum of all lines of the order.
+
+      - name: Discount
+        type: money
+        description: Discount applied to the order.
+
+      - name: PlacedAt
+        type: datetime
+        required: true
+        description: When the customer placed the order.
+
+      - name: Note
+        type: text
+        description: Free-form comment from the customer.
+
+    relations:
+      - name: Customer
+        target: Customer
+        cardinality: one
+        required: true
+        backref: Orders
+        description: Customer who placed the order.
+
+      - name: Lines
+        target: OrderLine
+        cardinality: many
+        description: Product lines the order carries.
+
+  - name: OrderLine
+    description: One product of an order.
+    properties:
+      - name: Id
+        type: id
+        key: true
+        required: true
+        description: Identifier of the line.
+
+      - name: Sku
+        type: sku
+        required: true
+        description: Product the line carries.
+
+      - name: Quantity
+        type: quantity
+        required: true
+        description: Number of pieces.
+
+      - name: UnitPrice
+        type: money
+        required: true
+        description: Price of one piece.
+
+      - name: LineTotal
+        type: money
+        computed: true
+        description: Quantity times the unit price; the store computes it.
+
+    relations:
+      - name: Order
+        target: Order
+        cardinality: one
+        required: true
+        backref: Lines
+        description: Order this line belongs to.

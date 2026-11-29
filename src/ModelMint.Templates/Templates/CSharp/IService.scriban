@@ -1,0 +1,42 @@
+{{ if generate_comments && cls.has_description }}
+/// <summary>
+/// Operations the domain offers on {{ cls.name }}.
+/// </summary>
+{{ end }}
+public interface {{ cls.service_interface_name }}
+{
+{{ if generate_comments }}
+    /// <summary>
+    /// Reads one {{ cls.name }} by its key, or null when it is not there.
+    /// </summary>
+{{ end }}
+    Task<{{ cls.dto_name }}?> GetAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Reads every {{ cls.name }} of the domain.
+    /// </summary>
+{{ end }}
+    Task<IReadOnlyList<{{ cls.dto_name }}>> ListAsync(CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Creates a {{ cls.name }} from its transfer object.
+    /// </summary>
+{{ end }}
+    Task<{{ cls.dto_name }}> CreateAsync({{ cls.dto_name }} input, CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Replaces the {{ cls.name }} stored under the given key.
+    /// </summary>
+{{ end }}
+    Task<{{ cls.dto_name }}> UpdateAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, {{ cls.dto_name }} input, CancellationToken cancellationToken = default);
+
+{{ if generate_comments }}
+    /// <summary>
+    /// Removes the {{ cls.name }} stored under the given key; reports whether anything was removed.
+    /// </summary>
+{{ end }}
+    Task<bool> DeleteAsync({{ cls.key_type }} {{ to_camel_case(cls.key_name) }}, CancellationToken cancellationToken = default);
+}

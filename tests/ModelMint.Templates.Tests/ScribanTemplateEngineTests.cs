@@ -1,170 +1,137 @@
-using ModelMint.Core;
-using ModelMint.Templates;
-using Xunit;
+using ModelMint.Core.Generation;
 
 namespace ModelMint.Templates.Tests;
 
 public class ScribanTemplateEngineTests
 {
-	private readonly ScribanTemplateEngine _engine = new();
-
 	[Fact]
-	public void GetTemplateNames_ShouldContainAllBuiltInTemplates()
+	public void TheEngineKnowsEveryFragmentTheGeneratorsCallFor()
 	{
-		var names = _engine.GetTemplateNames();
+		var engine = new ScribanTemplateEngine();
 
-		Assert.Contains("Entity/Entity", names);
-		Assert.Contains("Dto/Dto", names);
-		Assert.Contains("Dto/Mapping", names);
-		Assert.Contains("Service/IService", names);
-		Assert.Contains("Service/Service", names);
-		Assert.Contains("Repository/IRepository", names);
-		Assert.Contains("Repository/Repository", names);
+		foreach (var name in new[]
+				{
+					"CSharp/File",
+					"CSharp/Entity",
+					"CSharp/Dto",
+					"CSharp/Mapping",
+					"CSharp/IService",
+					"CSharp/Service",
+					"CSharp/IRepository",
+					"CSharp/Repository",
+					"TypeScript/File",
+					"TypeScript/Dto",
+					"TypeScript/Types"
+				})
+			Assert.True(engine.HasTemplate(name), $"The engine is missing the '{name}' template.");
+
+		Assert.Equal(engine.TemplateNames.Count, engine.TemplateNames.Distinct().Count());
 	}
 
 	[Fact]
-	public void Render_EntityTemplate_ShouldProduceValidClass()
+	public void AnAddedTemplateComesBackAsANewEngine()
 	{
-		var model = CreateTestModel();
-		var ctx = GenerationContext.Create("TestApp");
+		var builtIn = new ScribanTemplateEngine();
+		var extended = builtIn.WithTemplate("Test/Fragment", "hello {{ domain.name }}");
 
-		var result = _engine.Render("Entity/Entity", model, ctx);
-
-		Assert.Contains("class Customer", result);
-		Assert.Contains("namespace TestApp;", result);
-		Assert.Contains("public string? Name { get; set; }", result);
-		Assert.Contains("public int Age { get; set; }", result);
-		Assert.Contains("public DateTime CreatedAt { get; set; }", result);
+		Assert.False(builtIn.HasTemplate("Test/Fragment"));
+		Assert.True(extended.HasTemplate("Test/Fragment"));
+		Assert.True(extended.HasTemplate("CSharp/Entity"));
 	}
 
 	[Fact]
-	public void Render_DtoTemplate_ShouldProduceRecord()
+	public void AFragmentCanIncludeAnotherFragmentByName()
 	{
-		var model = CreateTestModel();
-		var ctx = GenerationContext.Create("TestApp");
+		var engine = new ScribanTemplateEngine().WithTemplate("Test/EntityOnly", "{{ include \"CSharp/Entity\" }}");
 
-		var result = _engine.Render("Dto/Dto", model, ctx);
+		var rendered = engine.Render("Test/EntityOnly", Model("Customer"));
 
-		Assert.Contains("record CustomerDto", result);
-		Assert.Contains("public string? Name { get; init; }", result);
+		Assert.Contains("public class Customer : AuditedEntity", rendered);
 	}
 
 	[Fact]
-	public void Render_MappingTemplate_ShouldProduceMappingMethods()
+	public void TemplatesCallTheTextHelpers()
 	{
-		var model = CreateTestModel();
-		var ctx = GenerationContext.Create("TestApp");
+		var engine = new ScribanTemplateEngine().WithTemplate(
+				"Test/Helpers",
+				"{{ to_camel_case(\"FullName\") }} {{ to_pascal_case(\"total\") }} {{ pluralize(\"Order\") }} {{ singularize(\"OrderLines\") }}");
 
-		var result = _engine.Render("Dto/Mapping", model, ctx);
-
-		Assert.Contains("static class CustomerMapping", result);
-		Assert.Contains("ToDto", result);
-		Assert.Contains("ToEntity", result);
+		Assert.Equal("fullName Total Orders OrderLine", engine.Render("Test/Helpers", Model("Customer")).Trim());
 	}
 
 	[Fact]
-	public void Render_ServiceTemplate_ShouldProduceInterface()
+	public void ATemplateTheEngineDoesNotKnowIsNamedAlongsideTheOnesItDoes()
 	{
-		var model = CreateTestModel();
-		var ctx = GenerationContext.Create("TestApp");
+		var exception = Assert.Throws<KeyNotFoundException>(
+				() => new ScribanTemplateEngine().Render("Nope/Fragment", Model("Customer")));
 
-		var result = _engine.Render("Service/IService", model, ctx);
-
-		Assert.Contains("interface ICustomerService", result);
-		Assert.Contains("GetAllAsync", result);
-		Assert.Contains("CreateAsync", result);
+		Assert.Contains("Nope/Fragment", exception.Message);
+		Assert.Contains("CSharp/Entity", exception.Message);
 	}
 
 	[Fact]
-	public void Render_UnknownTemplate_ShouldThrow()
+	public void ATemplateThatDoesNotParseIsRefusedBeforeGenerationStarts()
 	{
-		var model = CreateTestModel();
-		var ctx = GenerationContext.Create("TestApp");
+		var exception = Assert.Throws<InvalidOperationException>(
+				() => new ScribanTemplateEngine().WithTemplate("Broken/Fragment", "{{ end }}"));
 
-		Assert.Throws<KeyNotFoundException>(() =>
-				_engine.Render("NonExistent/Template", model, ctx));
+		Assert.Contains("Broken/Fragment", exception.Message);
+		Assert.Contains("does not parse", exception.Message);
 	}
 
 	[Fact]
-	public void RenderRaw_ShouldWorkWithInlineTemplate()
+	public void ARuntimeErrorNamesTheTemplateThatHitIt()
 	{
-		var model = CreateTestModel();
-		var ctx = GenerationContext.Create("TestApp");
+		var engine = new ScribanTemplateEngine().WithTemplate("Broken/Run", "{{ nothing_here() }}");
 
-		var result = _engine.RenderRaw("Hello {{ name }}!", model, ctx);
+		var exception = Assert.Throws<InvalidOperationException>(() => engine.Render("Broken/Run", Model("Customer")));
 
-		Assert.Equal("Hello Customer!", result);
+		Assert.Contains("Broken/Run", exception.Message);
+		Assert.Contains("failed to render", exception.Message);
 	}
 
 	[Fact]
-	public void Render_WithXmlDocsDisabled_ShouldNotContainComments()
+	public void AFragmentWithoutADeclaredClassStillSeesTheWholeDomain()
 	{
-		var model = CreateTestModel();
-		var ctx = new GenerationContext
+		var engine = new ScribanTemplateEngine().WithTemplate(
+				"Test/AllClasses",
+				"{{ for cls in classes }}{{ cls.name }} {{ end }}");
+
+		Assert.Equal("AuditedEntity Customer Order OrderLine", engine.Render("Test/AllClasses", Model(null)).Trim());
+	}
+
+	private static TemplateModel Model(string? className)
+	{
+		var domain = SampleSales.Domain();
+
+		return new TemplateModel
 		{
-			RootNamespace = "TestApp",
-			GenerateXmlDocs = false
+			Domain = domain,
+			Context = GenerationContext.Create(),
+			Class = className is null ? null : domain.FindClass(className)
 		};
-
-		var result = _engine.Render("Entity/Entity", model, ctx);
-
-		Assert.DoesNotContain("///", result);
 	}
+}
+
+public class TemplateOutputTests
+{
+	[Fact]
+	public void LineEndingsBecomeTheOneGitAndEveryToolAgreeOn() =>
+			Assert.Equal("a\nb\n", TemplateOutput.Normalize("a\r\nb\r\n"));
 
 	[Fact]
-	public void Render_NullableAnnotationsDisabled_ShouldOmitNullableSuffix()
-	{
-		var model = CreateTestModel();
-		var ctx = new GenerationContext
-		{
-			RootNamespace = "TestApp",
-			UseNullableReferenceTypes = false
-		};
+	public void SeveralBlankLinesCollapseIntoOne() =>
+			Assert.Equal("a\n\nb\n", TemplateOutput.Normalize("a\n\n\n\nb\n"));
 
-		var result = _engine.Render("Entity/Entity", model, ctx);
+	[Fact]
+	public void TrailingSpacesAndBlankLinesAroundTheFileGoAway() =>
+			Assert.Equal("a\n", TemplateOutput.Normalize("\n\na   \t\n\n\n"));
 
-		Assert.Contains("public string Name { get; set; }", result);
-	}
+	[Fact]
+	public void ABlankLineBeforeAClosingBraceIsDropped() =>
+			Assert.Equal("a {\n}\n", TemplateOutput.Normalize("a {\n\n}\n"));
 
-	// ─── Test helpers ──────────────────────────────────────────────────
-
-	private static IModelDescriptor CreateTestModel() => new TestModelDescriptor
-	{
-		Name = "Customer",
-		Namespace = "TestApp",
-		Properties = new[]
-			{
-				new TestPropertyDescriptor { Name = "Id", TypeName = "int", IsPrimaryKey = true },
-				new TestPropertyDescriptor { Name = "Name", TypeName = "string", IsNullable = true, MaxLength = 100 },
-				new TestPropertyDescriptor { Name = "Age", TypeName = "int" },
-				new TestPropertyDescriptor { Name = "CreatedAt", TypeName = "DateTime" }
-			},
-		Relations = new IRelationDescriptor[0]
-	};
-
-	// ─── Test doubles ──────────────────────────────────────────────────
-
-	private sealed class TestModelDescriptor : IModelDescriptor
-	{
-		public string Name { get; init; } = "";
-		public string Namespace { get; init; } = "";
-		public IReadOnlyList<IPropertyDescriptor> Properties { get; init; } = Array.Empty<IPropertyDescriptor>();
-		public IReadOnlyList<IRelationDescriptor> Relations { get; init; } = Array.Empty<IRelationDescriptor>();
-		public bool IsAbstract { get; init; }
-		public string? BaseTypeName { get; init; }
-		public IReadOnlyDictionary<string, object?> Metadata { get; init; } = new Dictionary<string, object?>();
-	}
-
-	private sealed class TestPropertyDescriptor : IPropertyDescriptor
-	{
-		public string Name { get; init; } = "";
-		public string TypeName { get; init; } = "";
-		public bool IsNullable { get; init; }
-		public bool IsPrimaryKey { get; init; }
-		public bool IsForeignKey { get; init; }
-		public int? MaxLength { get; init; }
-		public string? DefaultValue { get; init; }
-		public bool IsReadOnly { get; init; }
-		public bool IsComputed { get; init; }
-	}
+	[Fact]
+	public void ABlankLineBetweenTwoImportsIsDropped() =>
+			Assert.Equal("using System;\nusing System.Linq;\n", TemplateOutput.Normalize("using System;\n\nusing System.Linq;\n"));
 }

@@ -1,0 +1,28 @@
+{{ if generate_comments && cls.has_description }}
+/// <summary>
+/// {{ cls.description }}
+/// </summary>
+{{ end }}
+public {{ if cls.is_abstract }}abstract {{ end }}class {{ cls.name }}{{ if cls.has_base_class }} : {{ cls.base_class_name }}{{ end }}
+{
+{{ for prop in cls.properties }}
+{{ if generate_comments && prop.has_description }}
+    /// <summary>
+    /// {{ prop.description }}
+    /// </summary>
+{{ end }}
+    public {{ if prop.needs_required }}required {{ end }}{{ if prop.is_collection }}ICollection<{{ prop.type.csharp }}>{{ if prop.is_optional && use_nullable }}?{{ end }}{{ else }}{{ prop.type.csharp }}{{ if prop.is_optional && use_nullable }}?{{ end }}{{ end }} {{ prop.name }} { get; {{ if prop.is_mutable }}set;{{ else }}private set;{{ end }} }{{ if prop.has_default_value }} = {{ prop.default_value }};{{ else if prop.is_collection }} = new List<{{ prop.type.csharp }}>();{{ else if prop.needs_null_initializer }} = null!;{{ end }}
+
+{{ end }}
+{{ if generate_relations }}
+{{ for rel in cls.relations }}
+{{ if generate_comments && rel.has_description }}
+    /// <summary>
+    /// {{ rel.description }}
+    /// </summary>
+{{ end }}
+    public {{ if rel.is_collection }}ICollection<{{ rel.target_class }}>{{ if rel.is_optional && use_nullable }}?{{ end }}{{ else }}{{ rel.target_class }}{{ if rel.is_optional && use_nullable }}?{{ end }}{{ end }} {{ rel.name }} { get; set; }{{ if rel.is_collection }} = new List<{{ rel.target_class }}>();{{ else if rel.needs_null_initializer }} = null!;{{ end }}
+
+{{ end }}
+{{ end }}
+}
