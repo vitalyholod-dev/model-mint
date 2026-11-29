@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>modelmint</AssemblyName>
+    <RootNamespace>ModelMint.Cli</RootNamespace>
+    <Description>Command line interface for ModelMint: validate a domain file and generate code from it</Description>
+    <PackageId>ModelMint.Cli</PackageId>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModelMint.Core\ModelMint.Core.csproj" />
+    <ProjectReference Include="..\ModelMint.Templates\ModelMint.Templates.csproj" />
+  </ItemGroup>
+
+</Project>

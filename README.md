@@ -5,7 +5,8 @@ renders the boring layers around it: C# entities, DTOs, mappings, services, repo
 TypeScript DTO interfaces with JSDoc. Comments travel from the description into the generated
 code, and every type is named by what it means (`money`, `string256`) rather than by a CLR name.
 
-> Version `0.1.0`. API-driven: there is no CLI yet. 143 tests pass on .NET 8.
+> Version `0.1.0`. 187 tests pass on .NET 8. There is a command line for the common case and an API
+> for everything else.
 
 ## Why
 
@@ -25,10 +26,12 @@ src/
                                   GenerationUnit, Templates/**/*.scriban (embedded resources)
   ModelMint.Persistence.EfCore/   EfCoreDomainExtractor (IModel → Domain),
                                   EfCoreRepositoryGenerator, Templates/EfCore/Repository.scriban
+  ModelMint.Cli/                  CommandLineParser, CliRunner, CliUsage (assembly: modelmint)
 tests/
   ModelMint.Core.Tests/           91 tests
   ModelMint.Templates.Tests/      36 tests
   ModelMint.Persistence.EfCore.Tests/ 16 tests
+  ModelMint.Cli.Tests/            44 tests
 examples/
   sales.domain.yaml               the domain used through this README
 ```
@@ -41,6 +44,36 @@ dotnet test  ModelMint.sln -c Release
 ```
 
 Target framework: net8.0. Warnings are treated as errors, so a clean build is part of the contract.
+
+## Command line
+
+The CLI reads a domain file and writes the generated files, which is the case most people start
+with. Run it through `dotnet run`, or build `src/ModelMint.Cli` and use `modelmint.exe`:
+
+```powershell
+dotnet run --project src/ModelMint.Cli -- validate examples/sales.domain.yaml
+
+dotnet run --project src/ModelMint.Cli -- generate examples/sales.domain.yaml C:\generated
+
+dotnet run --project src/ModelMint.Cli -- generate examples/sales.domain.yaml C:\generated `
+    --layout per-domain --languages csharp --no-relations --header "// mine"
+```
+
+`validate` prints what the rules say and changes nothing; `generate` refuses to write a single file
+when the domain breaks a rule that carries the error severity, and prints the violations instead.
+
+| Option | Effect |
+| --- | --- |
+| `--layout per-class\|per-domain` | One file per class (default), or one file per unit for the whole domain |
+| `--languages csharp,typescript` | Which sides to write; the default is both |
+| `--no-comments` | Leave XML docs and JSDoc out |
+| `--no-nullable` | Leave `#nullable enable` and `?` annotations out |
+| `--no-relations` | Leave relation navigations and DTO relation references out |
+| `--header <text>` | Header line for every file; `--header ""` writes none |
+
+Exit codes: `0` ok, `1` the arguments do not describe a command, `2` the domain breaks rules that
+carry the error severity, `3` the domain file could not be read. The EF Core adapter is not wired
+into the CLI yet — reading a `DbContext` needs its assembly, so that one stays an API call.
 
 ## The domain
 
@@ -347,7 +380,8 @@ text and leaves the original untouched.
 
 ## Known gaps
 
-- No CLI, no MSBuild task, no source generator: generation is API-driven only.
+- The CLI reads a domain file only: there is no command that loads an assembly holding a
+  `DbContext`, and no MSBuild task or source generator.
 - The EF extractor does not read indexes, check constraints, `HasDefaultValueSql` or sequences;
   `HasComputedColumnSql` is only reported through `ValueGeneratedOnAddOrUpdate`.
 - EF Core has no comment on navigations, so relation comments are empty in an extracted domain.
