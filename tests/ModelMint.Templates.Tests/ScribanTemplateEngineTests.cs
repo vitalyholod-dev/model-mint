@@ -32,7 +32,7 @@ public class ScribanTemplateEngineTests
 
 		Assert.Contains("class Customer", result);
 		Assert.Contains("namespace TestApp;", result);
-		Assert.Contains("public string Name { get; set; }", result);
+		Assert.Contains("public string? Name { get; set; }", result);
 		Assert.Contains("public int Age { get; set; }", result);
 		Assert.Contains("public DateTime CreatedAt { get; set; }", result);
 	}
@@ -46,7 +46,7 @@ public class ScribanTemplateEngineTests
 		var result = _engine.Render("Dto/Dto", model, ctx);
 
 		Assert.Contains("record CustomerDto", result);
-		Assert.Contains("public string Name { get; init; }", result);
+		Assert.Contains("public string? Name { get; init; }", result);
 	}
 
 	[Fact]
@@ -109,6 +109,21 @@ public class ScribanTemplateEngineTests
 		var result = _engine.Render("Entity/Entity", model, ctx);
 
 		Assert.DoesNotContain("///", result);
+	}
+
+	[Fact]
+	public void Render_NullableAnnotationsDisabled_ShouldOmitNullableSuffix()
+	{
+		var model = CreateTestModel();
+		var ctx = new GenerationContext
+		{
+			RootNamespace = "TestApp",
+			UseNullableReferenceTypes = false
+		};
+
+		var result = _engine.Render("Entity/Entity", model, ctx);
+
+		Assert.Contains("public string Name { get; set; }", result);
 	}
 
 	// ─── Test helpers ──────────────────────────────────────────────────

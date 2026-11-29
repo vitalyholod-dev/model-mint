@@ -1,6 +1,6 @@
-{{~* if file_header ~*}}
+{{~ if file_header ~}}
 {{ file_header }}
-{{~* end ~*}}
+{{~ end ~}}
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,12 +10,12 @@ using {{ namespace }};
 
 namespace {{ namespace }}.Repositories;
 
-{{~* if generate_xml_docs ~*}}
+{{~ if generate_xml_docs ~}}
 /// <summary>
 /// Base repository implementation for <c>{{ name }}</c>.
 /// Implement EF Core specifics in a derived class or via dependency injection.
 /// </summary>
-{{~* end ~*}}
+{{~ end ~}}
 public abstract class {{ name }}Repository : I{{ name }}Repository
 {
     public abstract Task<{{ name }}?> GetByIdAsync(int id, CancellationToken cancellationToken = default);

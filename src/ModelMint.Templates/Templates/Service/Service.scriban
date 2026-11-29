@@ -1,6 +1,6 @@
-{{~* if file_header ~*}}
+{{~ if file_header ~}}
 {{ file_header }}
-{{~* end ~*}}
+{{~ end ~}}
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -12,11 +12,11 @@ using {{ namespace }}.Repositories;
 
 namespace {{ namespace }}.Services;
 
-{{~* if generate_xml_docs ~*}}
+{{~ if generate_xml_docs ~}}
 /// <summary>
 /// Default implementation of <see cref="I{{ name }}Service"/>.
 /// </summary>
-{{~* end ~*}}
+{{~ end ~}}
 public sealed class {{ name }}Service : I{{ name }}Service
 {
     private readonly I{{ name }}Repository _repository;
@@ -53,9 +53,9 @@ public sealed class {{ name }}Service : I{{ name }}Service
 
         // Apply DTO values to entity
 {{~ for prop in properties ~}}
-{{~* if not prop.is_computed and not prop.is_primary_key ~*}}
+{{~ if !prop.is_computed && !prop.is_primary_key ~}}
         entity.{{ prop.name }} = dto.{{ prop.name }};
-{{~* end ~*}}
+{{~ end ~}}
 {{~ end ~}}
 
         await _repository.SaveChangesAsync(cancellationToken);

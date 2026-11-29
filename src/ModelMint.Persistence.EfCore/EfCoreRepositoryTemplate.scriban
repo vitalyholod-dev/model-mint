@@ -1,6 +1,6 @@
-{{~* if file_header ~*}}
+{{~ if file_header ~}}
 {{ file_header }}
-{{~* end ~*}}
+{{~ end ~}}
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,11 +11,11 @@ using {{ namespace }};
 
 namespace {{ namespace }}.Repositories;
 
-{{~* if generate_xml_docs ~*}}
+{{~ if generate_xml_docs ~}}
 /// <summary>
 /// EF Core implementation of <see cref="I{{ name }}Repository"/>.
 /// </summary>
-{{~* end ~*}}
+{{~ end ~}}
 public sealed class {{ name }}EfCoreRepository : I{{ name }}Repository
 {
     private readonly DbContext _context;

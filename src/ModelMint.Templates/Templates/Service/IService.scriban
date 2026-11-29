@@ -1,6 +1,6 @@
-{{~* if file_header ~*}}
+{{~ if file_header ~}}
 {{ file_header }}
-{{~* end ~*}}
+{{~ end ~}}
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -9,35 +9,35 @@ using {{ namespace }}.Dtos;
 
 namespace {{ namespace }}.Services;
 
-{{~* if generate_xml_docs ~*}}
+{{~ if generate_xml_docs ~}}
 /// <summary>
 /// Service contract for managing <c>{{ name }}</c> entities.
 /// </summary>
-{{~* end ~*}}
+{{~ end ~}}
 public interface I{{ name }}Service
 {
-    {{~* if generate_xml_docs ~*}}
+    {{~ if generate_xml_docs ~}}
     /// <summary>Gets all {{ name }} records.</summary>
-    {{~* end ~*}}
+    {{~ end ~}}
     Task<IReadOnlyList<{{ name }}Dto>> GetAllAsync(CancellationToken cancellationToken = default);
 
-    {{~* if generate_xml_docs ~*}}
+    {{~ if generate_xml_docs ~}}
     /// <summary>Gets a single {{ name }} by id.</summary>
-    {{~* end ~*}}
+    {{~ end ~}}
     Task<{{ name }}Dto?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
 
-    {{~* if generate_xml_docs ~*}}
+    {{~ if generate_xml_docs ~}}
     /// <summary>Creates a new {{ name }}.</summary>
-    {{~* end ~*}}
+    {{~ end ~}}
     Task<{{ name }}Dto> CreateAsync({{ name }}Dto dto, CancellationToken cancellationToken = default);
 
-    {{~* if generate_xml_docs ~*}}
+    {{~ if generate_xml_docs ~}}
     /// <summary>Updates an existing {{ name }}.</summary>
-    {{~* end ~*}}
+    {{~ end ~}}
     Task<{{ name }}Dto> UpdateAsync(int id, {{ name }}Dto dto, CancellationToken cancellationToken = default);
 
-    {{~* if generate_xml_docs ~*}}
+    {{~ if generate_xml_docs ~}}
     /// <summary>Deletes a {{ name }} by id.</summary>
-    {{~* end ~*}}
+    {{~ end ~}}
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
 }
