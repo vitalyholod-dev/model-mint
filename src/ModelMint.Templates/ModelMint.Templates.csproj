@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModelMint.Templates</RootNamespace>
+    <Description>Scriban-based template engine and built-in .scriban templates for ModelMint</Description>
+    <PackageId>ModelMint.Templates</PackageId>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Scriban" Version="7.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModelMint.Core\ModelMint.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Templates\**\*.scriban" />
+  </ItemGroup>
+
+</Project>

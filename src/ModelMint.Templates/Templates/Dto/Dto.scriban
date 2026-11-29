@@ -1,0 +1,34 @@
+{{~* if file_header ~*}}
+{{ file_header }}
+{{~* end ~*}}
+using System;
+using System.Collections.Generic;
+
+namespace {{ namespace }}.Dtos;
+
+{{~* if generate_xml_docs ~*}}
+/// <summary>
+/// Data transfer object for <c>{{ name }}</c>.
+/// </summary>
+{{~* end ~*}}
+public sealed record {{ name }}Dto
+{
+{{~ for prop in properties ~}}
+{{~* if prop.is_computed or prop.is_primary_key ~*}}
+    {{~* include PK and computed in DTO ~*}}
+    {{~* if generate_xml_docs ~*}}
+    /// <summary>
+    /// {{ prop.name }}
+    /// </summary>
+    {{~* end ~*}}
+    public {{ prop.type_name }}{{~ if prop.is_nullable ~}}?{{~ end ~}} {{ prop.name }} { get; init; }
+{{~* else ~*}}
+    {{~* if generate_xml_docs ~*}}
+    /// <summary>
+    /// {{ prop.name }}
+    /// </summary>
+    {{~* end ~*}}
+    public {{ prop.type_name }}{{~ if prop.is_nullable ~}}?{{~ end ~}} {{ prop.name }} { get; init; }
+{{~* end ~*}}
+{{~ end ~}}
+}

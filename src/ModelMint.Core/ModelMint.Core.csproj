@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModelMint.Core</RootNamespace>
+    <Description>Core contracts and abstractions for ModelMint code generation</Description>
+    <PackageId>ModelMint.Core</PackageId>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+</Project>

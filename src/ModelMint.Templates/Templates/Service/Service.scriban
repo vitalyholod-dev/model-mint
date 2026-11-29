@@ -1,0 +1,73 @@
+{{~* if file_header ~*}}
+{{ file_header }}
+{{~* end ~*}}
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using {{ namespace }};
+using {{ namespace }}.Dtos;
+using {{ namespace }}.Mappings;
+using {{ namespace }}.Repositories;
+
+namespace {{ namespace }}.Services;
+
+{{~* if generate_xml_docs ~*}}
+/// <summary>
+/// Default implementation of <see cref="I{{ name }}Service"/>.
+/// </summary>
+{{~* end ~*}}
+public sealed class {{ name }}Service : I{{ name }}Service
+{
+    private readonly I{{ name }}Repository _repository;
+
+    public {{ name }}Service(I{{ name }}Repository repository)
+    {
+        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    }
+
+    public async Task<IReadOnlyList<{{ name }}Dto>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        var entities = await _repository.GetAllAsync(cancellationToken);
+        return entities.Select(e => e.ToDto()).ToList();
+    }
+
+    public async Task<{{ name }}Dto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var entity = await _repository.GetByIdAsync(id, cancellationToken);
+        return entity?.ToDto();
+    }
+
+    public async Task<{{ name }}Dto> CreateAsync({{ name }}Dto dto, CancellationToken cancellationToken = default)
+    {
+        var entity = dto.ToEntity();
+        await _repository.AddAsync(entity, cancellationToken);
+        await _repository.SaveChangesAsync(cancellationToken);
+        return entity.ToDto();
+    }
+
+    public async Task<{{ name }}Dto> UpdateAsync(int id, {{ name }}Dto dto, CancellationToken cancellationToken = default)
+    {
+        var entity = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new InvalidOperationException($"{{ name }} with id {id} not found.");
+
+        // Apply DTO values to entity
+{{~ for prop in properties ~}}
+{{~* if not prop.is_computed and not prop.is_primary_key ~*}}
+        entity.{{ prop.name }} = dto.{{ prop.name }};
+{{~* end ~*}}
+{{~ end ~}}
+
+        await _repository.SaveChangesAsync(cancellationToken);
+        return entity.ToDto();
+    }
+
+    public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var entity = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new InvalidOperationException($"{{ name }} with id {id} not found.");
+
+        _repository.Remove(entity);
+        await _repository.SaveChangesAsync(cancellationToken);
+    }
+}

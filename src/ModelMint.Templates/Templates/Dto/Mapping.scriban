@@ -1,0 +1,56 @@
+{{~* if file_header ~*}}
+{{ file_header }}
+{{~* end ~*}}
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using {{ namespace }};
+using {{ namespace }}.Dtos;
+
+namespace {{ namespace }}.Mappings;
+
+{{~* if generate_xml_docs ~*}}
+/// <summary>
+/// Mapping between <c>{{ name }}</c> and <c>{{ name }}Dto</c>.
+/// </summary>
+{{~* end ~*}}
+public static class {{ name }}Mapping
+{
+    {{~* if generate_xml_docs ~*}}
+    /// <summary>
+    /// Maps <c>{{ name }}</c> to <c>{{ name }}Dto</c>.
+    /// </summary>
+    {{~* end ~*}}
+    public static {{ name }}Dto ToDto(this {{ name }} entity)
+    {
+        if (entity is null) throw new ArgumentNullException(nameof(entity));
+
+        return new {{ name }}Dto
+        {
+{{~ for prop in properties ~}}
+{{~* if not prop.is_computed ~*}}
+            {{ prop.name }} = entity.{{ prop.name }},
+{{~* end ~*}}
+{{~ end ~}}
+        };
+    }
+
+    {{~* if generate_xml_docs ~*}}
+    /// <summary>
+    /// Maps <c>{{ name }}Dto</c> to <c>{{ name }}</c>.
+    /// </summary>
+    {{~* end ~*}}
+    public static {{ name }} ToEntity(this {{ name }}Dto dto)
+    {
+        if (dto is null) throw new ArgumentNullException(nameof(dto));
+
+        return new {{ name }}
+        {
+{{~ for prop in properties ~}}
+{{~* if not prop.is_computed ~*}}
+            {{ prop.name }} = dto.{{ prop.name }},
+{{~* end ~*}}
+{{~ end ~}}
+        };
+    }
+}
