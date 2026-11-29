@@ -55,3 +55,45 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# IDE caches and user-specific files (Visual Studio)
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.cache
+*.dtbcache.v2
+*.vsidx
+
+# Rider / VS Code
+.idea/
+.vscode/
+
+# Local settings and secrets
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.key
+
+# Test / coverage output
+*.trx
+*.coverage
+*.coveragereport/
+*.opencover.xml
+*.cobertura.xml
+*.sonarqube/
+
+# Publish output
+publish/
+
+# Merge leftovers
+*.orig
+*.rej
+
+# OS junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
