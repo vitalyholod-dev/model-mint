@@ -1,0 +1,29 @@
+# Normalize line endings: LF in the repository, so a generated file looks the
+# same on Windows and on Linux, and the templates stay byte-for-byte readable.
+* text=auto eol=lf
+
+# Source and description files.
+*.cs text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.sln text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.scriban text eol=lf
+*.gitignore text eol=lf
+
+# Shell scripts must keep LF whatever the platform.
+*.sh text eol=lf
+
+# Batch files are the exception: Windows needs CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Nothing here is binary today; the rules keep it that way if something is added.
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary
+*.dll binary
+*.exe binary
