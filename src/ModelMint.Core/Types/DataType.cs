@@ -22,6 +22,9 @@ public sealed record DataType(
 	/// <summary>True for a type that is a named set of members rather than a scalar value.</summary>
 	public bool IsEnum => Kind == TypeKind.Enum;
 
+	/// <summary>True for a type that is a class of the domain owned by the class that holds it.</summary>
+	public bool IsOwned => Kind == TypeKind.Owned;
+
 	/// <summary>True when the type carries a length constraint (string256, char10, binary64).</summary>
 	public bool HasLengthConstraint => MaxLength is > 0;
 }
@@ -38,5 +41,6 @@ public enum TypeKind
 	Guid,
 	DateTime,
 	Binary,
-	Enum
+	Enum,
+	Owned
 }

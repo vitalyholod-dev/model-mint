@@ -29,6 +29,10 @@ public sealed class Domain
 	public IReadOnlyList<EnumDescription> States =>
 			Enums.Where(enm => enm.IsState).ToList();
 
+	/// <summary>Owned types of the domain, in the order the domain declares them.</summary>
+	public IReadOnlyList<ClassDescription> OwnedClasses =>
+			Classes.Where(cls => cls.IsOwned).ToList();
+
 	/// <summary>
 	/// Rules this domain adds or overrides. A rule whose name matches a default one replaces
 	/// it, so a domain can tighten or replace a check without rewriting the others.
@@ -67,13 +71,23 @@ public sealed class Domain
 	public EnumDescription? FindEnum(string name) =>
 			Enums.FirstOrDefault(enm => string.Equals(enm.Name, name, StringComparison.OrdinalIgnoreCase));
 
+	/// <summary>Looks up an owned type of the domain by name, ignoring case.</summary>
+	public ClassDescription? FindOwnedClass(string name) =>
+			Classes.FirstOrDefault(cls => cls.IsOwned
+					&& string.Equals(cls.Name, name, StringComparison.OrdinalIgnoreCase));
+
 	/// <summary>
-	/// Resolves a property type name: an enum of the domain first, otherwise a semantic type from
-	/// the type factory. An enum is therefore usable as a property type exactly like "money" is.
+	/// Resolves a property type name: an enum of the domain first, then an owned type of the
+	/// domain, otherwise a semantic type from the type factory. An enum and an owned class are
+	/// therefore usable as property types exactly like "money" is.
 	/// </summary>
 	/// <exception cref="UnknownTypeException">Neither the domain nor the factory knows the name.</exception>
 	public DataType ResolveType(string typeName) =>
-			FindEnum(typeName) is { } enm ? enm.AsType : Types.Resolve(typeName);
+			FindEnum(typeName) is { } enm
+					? enm.AsType
+					: FindOwnedClass(typeName) is { } owned
+							? owned.AsOwnedType
+							: Types.Resolve(typeName);
 
 	/// <summary>Resolution that reports an unknown name instead of throwing.</summary>
 	public bool TryResolveType(string typeName, out DataType? type)
@@ -81,6 +95,12 @@ public sealed class Domain
 		if (FindEnum(typeName) is { } enm)
 		{
 			type = enm.AsType;
+			return true;
+		}
+
+		if (FindOwnedClass(typeName) is { } owned)
+		{
+			type = owned.AsOwnedType;
 			return true;
 		}
 

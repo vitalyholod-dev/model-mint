@@ -23,7 +23,12 @@ public static class DomainRules
 		StateInitialDeclared(),
 		StatesAreReachable(),
 		StatePropertiesMarked(),
-		MarkedPropertyIsStateType()
+		MarkedPropertyIsStateType(),
+		OwnedTypesHaveOwners(),
+		OwnedTypesHaveNoCycle(),
+		OwnedTypesHaveNoKey(),
+		OwnedTypesAreNotRelations(),
+		JsonNeedsOwnedType()
 	];
 
 	/// <summary>Inside one class, a property and a relation cannot share a name.</summary>
@@ -84,6 +89,26 @@ public static class DomainRules
 	/// <summary>A property marked <c>state: true</c> must hold an enum that is a state.</summary>
 	public static IDomainRule MarkedPropertyIsStateType(RuleSeverity severity = RuleSeverity.Error) =>
 			new DelegateRule("marked_property_is_state", severity, CheckMarkedPropertyIsState);
+
+	/// <summary>An owned type is held by at least one property of another class of the domain.</summary>
+	public static IDomainRule OwnedTypesHaveOwners(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("owned_types_have_owners", severity, CheckOwnedTypesHaveOwners);
+
+	/// <summary>An owned type is not held, directly or indirectly, by a chain of owned types that leads back to it.</summary>
+	public static IDomainRule OwnedTypesHaveNoCycle(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("owned_types_have_no_cycle", severity, CheckOwnedTypesHaveNoCycle);
+
+	/// <summary>An owned type declares no primary key of its own.</summary>
+	public static IDomainRule OwnedTypesHaveNoKey(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("owned_types_have_no_key", severity, CheckOwnedTypesHaveNoKey);
+
+	/// <summary>An owned type is held by a property: never by a relation, and never as a base class.</summary>
+	public static IDomainRule OwnedTypesAreNotRelations(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("owned_types_are_not_relations", severity, CheckOwnedTypesAreNotRelations);
+
+	/// <summary><c>json: true</c> belongs to a property holding an owned type directly.</summary>
+	public static IDomainRule JsonNeedsOwnedType(RuleSeverity severity = RuleSeverity.Error) =>
+			new DelegateRule("json_needs_owned_type", severity, CheckJsonNeedsOwnedType);
 
 	/// <summary>Declares a rule from a check function; use it for domain-specific constraints.</summary>
 	public static IDomainRule For(
@@ -158,11 +183,18 @@ public static class DomainRules
 		{
 			foreach (var prop in cls.Properties)
 			{
-				if (!domain.TryResolveType(prop.Type, out _))
+				if (domain.TryResolveType(prop.Type, out _))
+					continue;
+
+				if (domain.FindClass(prop.Type) is { } named)
 				{
 					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
-							$"Data type '{prop.Type}' is neither a type registered in the domain's type factory nor an enum of the domain.");
+							$"Data type '{prop.Type}' names class '{named.Name}', which is not an owned type; write 'owned: true' on the class to hold it in a property.");
+					continue;
 				}
+
+				yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
+						$"Data type '{prop.Type}' is neither a type registered in the domain's type factory nor an enum of the domain.");
 			}
 		}
 	}
@@ -186,6 +218,9 @@ public static class DomainRules
 	{
 		foreach (var cls in domain.Classes)
 		{
+			if (cls.IsOwned)
+				continue;
+
 			if (!cls.IsAbstract && !HasDeclaredOrInheritedKey(domain, cls))
 			{
 				yield return ($"{domain.Name}.{cls.Name}",
@@ -379,6 +414,127 @@ public static class DomainRules
 				{
 					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
 							$"Property is marked 'state: true', but '{prop.Type}' is not a state enum of the domain.");
+				}
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckOwnedTypesHaveOwners(Domain domain)
+	{
+		var held =
+				from cls in domain.Classes
+				from prop in cls.Properties
+				where domain.FindOwnedClass(prop.Type) is not null
+				select prop.Type;
+
+		var heldBySomeone = new HashSet<string>(held, StringComparer.OrdinalIgnoreCase);
+
+		foreach (var cls in domain.Classes.Where(cls => cls.IsOwned))
+		{
+			if (!heldBySomeone.Contains(cls.Name))
+			{
+				yield return ($"{domain.Name}.{cls.Name}",
+						$"Owned type '{cls.Name}' has no owner; no property of domain '{domain.Name}' is of that type.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckOwnedTypesHaveNoKey(Domain domain)
+	{
+		foreach (var cls in domain.Classes.Where(cls => cls.IsOwned))
+		{
+			if (HasDeclaredOrInheritedKey(domain, cls))
+			{
+				yield return ($"{domain.Name}.{cls.Name}",
+						$"Owned type '{cls.Name}' declares a primary key; an owned type is identified by the class that owns it.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckOwnedTypesHaveNoCycle(Domain domain)
+	{
+		foreach (var start in domain.Classes.Where(candidate => candidate.IsOwned))
+		{
+			var path = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { start.Name };
+
+			foreach (var problem in CheckOwnedCycleFrom(domain, start, start, path))
+				yield return problem;
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckOwnedCycleFrom(
+			Domain domain,
+			ClassDescription start,
+			ClassDescription current,
+			HashSet<string> path)
+	{
+		foreach (var prop in current.Properties)
+		{
+			if (domain.FindOwnedClass(prop.Type) is not { } held)
+				continue;
+
+			if (string.Equals(held.Name, start.Name, StringComparison.OrdinalIgnoreCase))
+			{
+				yield return ($"{domain.Name}.{current.Name}.{prop.Name}",
+						$"Owned type '{current.Name}' holds '{held.Name}' back to the owned type the path started from; an owned type is held by another class, never by a chain that leads back to itself.");
+				continue;
+			}
+
+			if (!path.Add(held.Name))
+				continue;
+
+			foreach (var problem in CheckOwnedCycleFrom(domain, start, held, path))
+				yield return problem;
+
+			path.Remove(held.Name);
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckOwnedTypesAreNotRelations(Domain domain)
+	{
+		foreach (var cls in domain.Classes)
+		{
+			foreach (var rel in cls.Relations)
+			{
+				if (cls.IsOwned)
+				{
+					yield return ($"{domain.Name}.{cls.Name}.{rel.Name}",
+							$"Owned type '{cls.Name}' declares relation '{rel.Name}'; an owned type holds properties only.");
+					continue;
+				}
+
+				if (domain.FindOwnedClass(rel.TargetClass) is { } owned)
+				{
+					yield return ($"{domain.Name}.{cls.Name}.{rel.Name}",
+							$"Relation '{rel.Name}' points to owned type '{owned.Name}'; hold an owned type in a property instead of a relation.");
+				}
+			}
+
+			if (!cls.IsOwned && cls.BaseClassName is { } baseName && domain.FindOwnedClass(baseName) is { } ownedBase)
+			{
+				yield return ($"{domain.Name}.{cls.Name}",
+						$"Class '{cls.Name}' extends owned type '{ownedBase.Name}'; an owned type is not a base class of a class with its own identity.");
+			}
+		}
+	}
+
+	private static IEnumerable<(string Path, string Message)> CheckJsonNeedsOwnedType(Domain domain)
+	{
+		foreach (var cls in domain.Classes)
+		{
+			foreach (var prop in cls.Properties.Where(prop => prop.IsJson))
+			{
+				if (domain.FindOwnedClass(prop.Type) is null)
+				{
+					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
+							$"Property is marked 'json: true', but '{prop.Type}' is not an owned type of the domain; only an owned type is stored as one JSON value.");
+					continue;
+				}
+
+				if (cls.IsOwned)
+				{
+					yield return ($"{domain.Name}.{cls.Name}.{prop.Name}",
+							$"Property is marked 'json: true' inside owned type '{cls.Name}', which already lives in the JSON of its owner; mark the owned type its owner reaches directly.");
 				}
 			}
 		}

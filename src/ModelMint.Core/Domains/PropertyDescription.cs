@@ -31,6 +31,13 @@ public sealed class PropertyDescription
 	/// </summary>
 	public bool IsState { get; init; }
 
+	/// <summary>
+	/// The value is kept in one JSON column instead of in columns of its own. Legal only on a
+	/// property whose type is an owned type of the domain, and only on the owned type the owner
+	/// reaches directly: an owned type nested inside another one lives in the same JSON document.
+	/// </summary>
+	public bool IsJson { get; init; }
+
 	/// <summary>Comment rendered as XML doc in C# and as JSDoc in TypeScript.</summary>
 	public string? Description { get; init; }
 

@@ -29,7 +29,12 @@ public sealed class DomainLoader
 				["state_initial_declared"] = DomainRules.StateInitialDeclared,
 				["states_are_reachable"] = DomainRules.StatesAreReachable,
 				["state_properties_marked"] = DomainRules.StatePropertiesMarked,
-				["marked_property_is_state"] = DomainRules.MarkedPropertyIsStateType
+				["marked_property_is_state"] = DomainRules.MarkedPropertyIsStateType,
+				["owned_types_have_owners"] = DomainRules.OwnedTypesHaveOwners,
+				["owned_types_have_no_cycle"] = DomainRules.OwnedTypesHaveNoCycle,
+				["owned_types_have_no_key"] = DomainRules.OwnedTypesHaveNoKey,
+				["owned_types_are_not_relations"] = DomainRules.OwnedTypesAreNotRelations,
+				["json_needs_owned_type"] = DomainRules.JsonNeedsOwnedType
 			};
 
 	private static readonly Dictionary<string, RuleSeverity> DefaultSeverities =
@@ -48,7 +53,12 @@ public sealed class DomainLoader
 				["state_initial_declared"] = RuleSeverity.Error,
 				["states_are_reachable"] = RuleSeverity.Warning,
 				["state_properties_marked"] = RuleSeverity.Warning,
-				["marked_property_is_state"] = RuleSeverity.Error
+				["marked_property_is_state"] = RuleSeverity.Error,
+				["owned_types_have_owners"] = RuleSeverity.Error,
+				["owned_types_have_no_cycle"] = RuleSeverity.Error,
+				["owned_types_have_no_key"] = RuleSeverity.Error,
+				["owned_types_are_not_relations"] = RuleSeverity.Error,
+				["json_needs_owned_type"] = RuleSeverity.Error
 			};
 
 	/// <exception cref="DomainLoadException">The file is missing, unreadable or malformed.</exception>
@@ -145,6 +155,7 @@ public sealed class DomainLoader
 				IsKey = property.IsKey,
 				IsComputed = property.IsComputed,
 				IsState = property.IsState,
+				IsJson = property.IsJson,
 				Description = property.Description,
 				DefaultValue = property.DefaultValue
 			});
@@ -170,6 +181,7 @@ public sealed class DomainLoader
 			Name = name,
 			Description = document.Description,
 			IsAbstract = document.IsAbstract,
+			IsOwned = document.IsOwned,
 			BaseClassName = document.BaseClassName,
 			Properties = properties,
 			Relations = relations

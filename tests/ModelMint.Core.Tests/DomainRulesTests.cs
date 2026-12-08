@@ -260,8 +260,13 @@ public class DomainRulesTests
 		{
 			"all_members_documented",
 			"consistent_property_types",
+			"json_needs_owned_type",
 			"known_property_types",
 			"marked_property_is_state",
+			"owned_types_are_not_relations",
+			"owned_types_have_no_cycle",
+			"owned_types_have_no_key",
+			"owned_types_have_owners",
 			"primary_key_per_class",
 			"relation_targets_exist",
 			"state_initial_declared",

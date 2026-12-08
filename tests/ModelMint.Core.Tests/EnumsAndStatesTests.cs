@@ -349,7 +349,7 @@ public class EnumsAndStatesTests
 	{
 		var names = DomainRules.Default().Select(rule => rule.Name).OrderBy(name => name, StringComparer.Ordinal).ToList();
 
-		Assert.Equal(14, names.Count);
+		Assert.Equal(19, names.Count);
 		Assert.Contains("unique_enum_names", names);
 		Assert.Contains("unique_enum_members", names);
 		Assert.Contains("state_transitions_are_known", names);

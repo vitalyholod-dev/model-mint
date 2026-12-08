@@ -71,6 +71,9 @@ internal sealed class ClassDocument
 	[YamlMember(Alias = "abstract", ApplyNamingConventions = false)]
 	public bool IsAbstract { get; set; }
 
+	[YamlMember(Alias = "owned", ApplyNamingConventions = false)]
+	public bool IsOwned { get; set; }
+
 	[YamlMember(Alias = "base", ApplyNamingConventions = false)]
 	public string? BaseClassName { get; set; }
 
@@ -103,6 +106,9 @@ internal sealed class PropertyDocument
 
 	[YamlMember(Alias = "state", ApplyNamingConventions = false)]
 	public bool IsState { get; set; }
+
+	[YamlMember(Alias = "json", ApplyNamingConventions = false)]
+	public bool IsJson { get; set; }
 
 	[YamlMember(Alias = "default", ApplyNamingConventions = false)]
 	public string? DefaultValue { get; set; }
