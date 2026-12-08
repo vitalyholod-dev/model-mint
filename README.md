@@ -1,11 +1,12 @@
 # ModelMint
 
 Describe a domain once — in YAML or from an EF Core model you already have — and ModelMint
-renders the boring layers around it: C# entities, DTOs, mappings, services, repositories, and
-TypeScript DTO interfaces with JSDoc. Comments travel from the description into the generated
-code, and every type is named by what it means (`money`, `string256`) rather than by a CLR name.
+renders the boring layers around it: C# entities, DTOs, mappings, services, repositories, EF Core
+entity type configurations, and TypeScript DTO interfaces with JSDoc. Comments travel from the
+description into the generated code, and every type is named by what it means (`money`,
+`string256`) rather than by a CLR name.
 
-> Version `0.1.0`. 187 tests pass on .NET 8. There is a command line for the common case and an API
+> Version `0.1.0`. 261 tests pass on .NET 8. There is a command line for the common case and an API
 > for everything else.
 
 ## Why
@@ -26,15 +27,17 @@ src/
   ModelMint.Templates/            ScribanTemplateEngine, CSharpGenerator, TypeScriptGenerator,
                                   GenerationUnit, Templates/**/*.scriban (embedded resources)
   ModelMint.Persistence.EfCore/   EfCoreDomainExtractor (IModel → Domain),
-                                  EfCoreRepositoryGenerator, Templates/EfCore/Repository.scriban
+                                  EfCoreRepositoryGenerator, EfCoreConfigurationGenerator,
+                                  Templates/EfCore/Repository.scriban + Configuration.scriban
   ModelMint.Cli/                  CommandLineParser, CliRunner, CliUsage (assembly: modelmint)
 tests/
-  ModelMint.Core.Tests/           111 tests
-  ModelMint.Templates.Tests/      48 tests
-  ModelMint.Persistence.EfCore.Tests/ 16 tests
+  ModelMint.Core.Tests/           124 tests
+  ModelMint.Templates.Tests/      57 tests
+  ModelMint.Persistence.EfCore.Tests/ 32 tests
   ModelMint.Cli.Tests/            48 tests
 examples/
   sales.domain.yaml               the domain used through this README
+  shipping.domain.yaml            the same story with owned types and JSON columns
 ```
 
 ## Build and test
@@ -202,11 +205,11 @@ classes:
         computed: true           # read-only in C#, skipped by FromDto
 ```
 
-A **property** carries: `name`, `type`, `collection`, `required`, `key`, `computed`, `state`,
+A **property** carries: `name`, `type`, `collection`, `required`, `key`, `computed`, `state`, `json`,
 `description`, `default`. A **relation** carries: `name`, `target`, `cardinality`, `required`,
-`backref`, `description`. Class level: `name`, `description`, `abstract`, `base`, `properties`,
-`relations`. Enum level: `name`, `kind`, `description`, `members`, `initial`, `transitions`. Unknown
-keys and unreadable values are reported with the place that caused them
+`backref`, `description`. Class level: `name`, `description`, `abstract`, `owned`, `base`,
+`properties`, `relations`. Enum level: `name`, `kind`, `description`, `members`, `initial`,
+`transitions`. Unknown keys and unreadable values are reported with the place that caused them
 (`classes[2].properties[1]`), not as a stack trace.
 
 ## Data types
@@ -232,14 +235,16 @@ keys and unreadable values are reported with the place that caused them
 | an enum of the domain (`OrderStatus`) | `OrderStatus` | `OrderStatus` | `int` |
 | declared in the domain file | as declared | as declared | as declared |
 
-Four ways a name is resolved:
+Five ways a name is resolved:
 
 1. **Built in** — the names above.
 2. **Declared by the domain** — the `types:` section; `max_length`, `precision`, `scale` and
    `description` are part of the declaration.
 3. **Declared as an enum of the domain** — the `enums:` section; the property names the enum, and the
    enum keeps its own name in C# and TypeScript and lands as an `int` in T-SQL.
-4. **Derived from a parametrized name** — `string256`, `char32`, `binary1024`; or, when a CLR
+4. **Held as an owned class of the domain** — a class marked `owned: true` is a type a property can
+   name, and it has no data type of its own (see "Owned types and JSON columns").
+5. **Derived from a parametrized name** — `string256`, `char32`, `binary1024`; or, when a CLR
    type is being described (EF Core extraction), `decimal` with precision 18 and scale 2 resolves
    to `money`, and any other pair becomes `number{precision}_{scale}`.
 
@@ -296,10 +301,85 @@ of the entity: moving an order from `Placed` to `Shipped` is a call to
 `OrderStatusTransitions.CanMoveTo`, and it is the code around the entity that decides when to make it
 and what to do when the answer is no.
 
+## Owned types and JSON columns
+
+An owned type is a class with no life of its own: no key, no table, no repository — where it lives is
+decided by the property that holds it. `examples/shipping.domain.yaml` is the short version of it:
+
+```yaml
+classes:
+  - name: Shipment
+    description: One delivery, sent to an address and made of parcels.
+    properties:
+      - name: ShippingAddress
+        type: Address
+        required: true
+        json: true                 # held as one JSON value in one column
+      - name: BillingAddress
+        type: Address              # the same owned type, held in columns of its own
+      - name: Parcels
+        type: Parcel
+        collection: true
+        required: true
+        json: true                 # the whole list is one JSON value
+
+  - name: Address
+    owned: true                    # no key and no table: only its owner says where it lives
+    description: A place a shipment or an invoice goes to.
+    properties:
+      - name: Line1
+        type: string256
+        required: true
+      - name: Geo
+        type: GeoPoint             # an owned type inside an owned one: part of the same value
+
+  - name: Parcel
+    owned: true
+    properties:
+      - name: Tracking
+        type: string32
+        required: true
+
+  - name: GeoPoint
+    owned: true
+    properties:
+      - name: Latitude
+        type: number
+        required: true
+      - name: Longitude
+        type: number
+        required: true
+```
+
+`owned: true` on a class is what makes it a type a property can name; `json: true` on a property of
+the **owner** says that property is written as one JSON value instead of as columns. The mark sits on
+the property, not on the owned class, because one owned type can be held both ways: `Address` is a
+JSON value under `ShippingAddress` and plain columns under `BillingAddress`.
+
+Five rules hold an owned type to its shape:
+
+| Rule | Default | What it checks |
+| --- | --- | --- |
+| `owned_types_have_owners` | error | An owned class is named by at least one property of another class. |
+| `owned_types_have_no_key` | error | An owned class declares no key, its own or an inherited one. |
+| `owned_types_have_no_cycle` | error | A chain of owned properties never leads back to the owned type it started from. |
+| `owned_types_are_not_relations` | error | An owned class declares no relations, no relation points at an owned type, and an owned type is not a base class. |
+| `json_needs_owned_type` | error | `json: true` is written only on a property whose type is an owned class, and only on the property the owner reaches directly. |
+
+An owned class is generated like a class of any other kind, except that it has no service and no
+repository: `Owned/Address.cs`, `Dtos/AddressDto.cs`, `Mappings/AddressMapping.cs`,
+`Dtos/AddressDto.ts`. The owner holds it as an ordinary member — `public required Address
+ShippingAddress { get; set; }`, `public ICollection<Parcel> Parcels { get; set; }`, and in TypeScript
+`ShippingAddress: AddressDto` — and the mapping walks into it the way it walks into a relation, so
+`ShipmentMapping.ToDto` builds an `AddressDto` from the `Address`. Nothing about `json: true` changes
+the C# or the TypeScript shape: held as JSON or as columns, an owned type is still a class with
+properties. The difference is only in how the store keeps it, and that is what the EF configuration
+generator writes.
+
 ## Rules
 
-Rules are domain-wide checks, run before anything is generated (`CSharpGenerator` and
-`TypeScriptGenerator` call them; generation stops on an `error`).
+Rules are domain-wide checks, run before anything is generated (`CSharpGenerator`,
+`TypeScriptGenerator` and `EfCoreConfigurationGenerator` call them; generation stops on an `error`).
 
 | Rule | Default | What it checks |
 | --- | --- | --- |
@@ -317,8 +397,13 @@ Rules are domain-wide checks, run before anything is generated (`CSharpGenerator
 | `states_are_reachable` | warning | Every member of a state is reachable from its initial member through the declared moves. |
 | `state_properties_marked` | warning | A property that holds a state carries `state: true`, so its rules apply to it. |
 | `marked_property_is_state` | error | Only a property whose type is a state enum of the domain may carry `state: true`. |
+| `owned_types_have_owners` | error | An owned class is held by at least one property of another class. |
+| `owned_types_have_no_key` | error | An owned class has no key, its own or an inherited one. |
+| `owned_types_have_no_cycle` | error | No chain of owned properties leads back to the owned type it started from. |
+| `owned_types_are_not_relations` | error | Owned types are held in properties: no relation touches one, and none is a base class. |
+| `json_needs_owned_type` | error | `json: true` sits on a property of the owner whose type is an owned class. |
 
-Fourteen rules ship by default. The seven that concern enums and states are domain rules like any
+Nineteen rules ship by default. The ones about enums, states and owned types are domain rules like any
 other: switch one off with `rules:` in the domain file, or with `WithoutRule("states_are_reachable")`.
 
 Change severity or switch a rule off in the domain file (`rules:`), or in code:
@@ -368,6 +453,7 @@ Default layout is `PerClass`: one file per class per unit. For `Order`:
 | Output | Unit | Template |
 | --- | --- | --- |
 | `Entities/Order.cs` | Entity | `CSharp/Entity` |
+| `Owned/Address.cs` (one per owned class) | Entity, owned classes only | `CSharp/Entity` |
 | `Dtos/OrderDto.cs` | Dto | `CSharp/Dto` |
 | `Mappings/OrderMapping.cs` | Mapping | `CSharp/Mapping` |
 | `Services/OrderService.cs` (with `IOrderService`) | Service | `CSharp/Service` + `CSharp/IService` |
@@ -378,10 +464,11 @@ Default layout is `PerClass`: one file per class per unit. For `Order`:
 | `Enums/OrderStatus.ts` (one per enum) | Enum | `TypeScript/Enum` |
 
 Abstract classes get an entity and nothing else — a DTO or a repository for a base class is not a
-thing anybody wants. `Sales.Types.ts` declares a named TypeScript alias for every type that carries
-a length or a precision (`export type Money = number;`, `export type String256 = string;`) and the
-DTO interfaces import the aliases they use. Enum files are written only for a domain that declares
-enums: a domain without them gets no `Enums/` folder at all.
+thing anybody wants. Owned classes get an entity of their own (in `Owned/`), a DTO, a mapping and a
+TypeScript interface, and no service and no repository. `Sales.Types.ts` declares a named TypeScript
+alias for every type that carries a length or a precision (`export type Money = number;`,
+`export type String256 = string;`) and the DTO interfaces import the aliases they use. Enum files are
+written only for a domain that declares enums: a domain without them gets no `Enums/` folder at all.
 
 `OutputLayout.PerDomain` writes the whole domain as **one file per unit**:
 
@@ -435,7 +522,11 @@ class comments, column comments into property comments, `HasMaxLength` and `HasP
 semantic type names, `ValueGeneratedOnAddOrUpdate` into `computed`, non-zero `HasDefaultValue` into
 `default`, converted collections into `collection: true`, shadow properties of inheritance left
 out, and keys that come from a base class kept as inherited. Relations are read from navigations,
-with `backref` set to the inverse navigation name.
+with `backref` set to the inverse navigation name. Owned types are read too: each CLR type an owned
+navigation points at becomes a class of the domain marked `owned: true` (once, no matter how many
+places hold it), its shadow key properties are left out, and a navigation EF writes as one JSON value
+— the one carrying the `Relational:ContainerColumnName` annotation — comes back with `json: true` on
+the property that holds it. So an extracted domain and a hand-written one speak the same language.
 
 `EfCoreRepositoryGenerator` writes `DbContext`-backed implementations of the same repository
 contracts, into their own folder so they never collide with the memory-backed ones:
@@ -448,6 +539,51 @@ Sales.EfCore.cs                      (per domain)
 The interface itself comes from the `Repository` unit of `CSharpGenerator`: run that unit, and the
 EF file implements what it declares.
 
+`EfCoreConfigurationGenerator` writes the other half of the store: one `IEntityTypeConfiguration<T>`
+per class that has a table of its own, carrying the sizes its semantic types ask for and the owned
+types the domain declares. It reads a domain, not a `DbContext`, so a YAML domain gets the same
+treatment as an extracted one:
+
+```csharp
+var files = EfCoreConfigurationGenerator.Create().Generate(domain);   // Config/ShipmentConfiguration.cs
+```
+
+For the shipping example the body of `Configure` comes out like this (a few repeated lines left out):
+
+```csharp
+public void Configure(EntityTypeBuilder<Shipment> builder)
+{
+    builder.Property(entity => entity.Reference).HasMaxLength(32);
+
+    var shippingAddressBuilder = builder.OwnsOne(entity => entity.ShippingAddress);
+    shippingAddressBuilder.ToJson();
+    shippingAddressBuilder.Property(entity => entity.Line1).HasMaxLength(256);
+    shippingAddressBuilder.Property(entity => entity.City).HasMaxLength(256);
+    var shippingAddressGeoBuilder = shippingAddressBuilder.OwnsOne(entity => entity.Geo);
+    shippingAddressGeoBuilder.Property(entity => entity.Latitude).HasPrecision(18, 4);
+
+    var billingAddressBuilder = builder.OwnsOne(entity => entity.BillingAddress);
+    // … the same columns and the same nested GeoPoint, with no ToJson() anywhere
+
+    var parcelsBuilder = builder.OwnsMany(entity => entity.Parcels);
+    parcelsBuilder.ToJson();
+    parcelsBuilder.Property(entity => entity.Tracking).HasMaxLength(32);
+}
+```
+
+`ToJson()` appears only where the domain said `json: true`, and only on the outer owned level: EF Core
+wants the JSON mark on the outermost owned entity, so the owned type nested inside an owned one —
+`GeoPoint` under `Address` — is written as part of the same value and never gets a JSON column of its
+own. An owned type nobody marked is written as plain `OwnsOne` / `OwnsMany`, which keeps EF's own
+default of columns on the owner. `HasMaxLength` and `HasPrecision` travel to both sides: on the
+owner's own properties and on the properties inside the owned type. Owned classes get no configuration
+file, because a configuration belongs to the type that has a table; apply the files you got with
+`modelBuilder.ApplyConfigurationsFromAssembly(typeof(ShipmentConfiguration).Assembly)`. With
+`--layout per-domain` the same rules land in one `Shipping.Config.cs`.
+
+A collection of plain values (`Customer.Tags`) is left alone: in EF Core 8 `ToJson()` exists only on an
+owned type, not on a property, so a scalar collection stays a mapping you write yourself.
+
 ## Writing templates
 
 Templates are plain text files embedded as resources; the path under `Templates/` becomes the
@@ -457,7 +593,7 @@ template name.
 CSharp/File      CSharp/Entity    CSharp/Dto      CSharp/Mapping
 CSharp/IService  CSharp/Service   CSharp/IRepository  CSharp/Repository   CSharp/Enum
 TypeScript/File  TypeScript/Dto   TypeScript/Types    TypeScript/Enum
-EfCore/Repository                 (embedded in ModelMint.Persistence.EfCore)
+EfCore/Repository    EfCore/Configuration   (embedded in ModelMint.Persistence.EfCore)
 ```
 
 `CSharp/File` and `TypeScript/File` are the wrappers: header, `#nullable enable`, usings or imports,
@@ -471,14 +607,16 @@ Inside a fragment:
 - domain: `domain.name`, `domain.namespace`, `domain.description`, `domain.has_description`
 - file: `cls` (single class or null), `classes`, `enums`, `is_whole_domain_file`, `domain_scoped`,
   `enum_scoped`, `unit`, `fragment`, `usings`, `file_header`, `type_aliases`
-- class: `name`, `description`, `has_description`, `is_abstract`, `base_class_name`,
+- class: `name`, `description`, `has_description`, `is_abstract`, `is_owned`, `base_class_name`,
   `has_base_class`, `properties`, `mutable_properties` (computed ones left out), `relations`,
   `key_name`, `key_type`, `key_type_script`, `dto_name`, `mapping_name`, `service_name`,
   `service_interface_name`, `repository_name`, `repository_interface_name`
 - property: `name`, `type_name`, `type.csharp`, `type.sql`, `type.script`, `type.kind`,
-  `type.is_enum`, `script_type`, `script_type_full`, `is_collection`, `is_required`, `is_optional`,
-  `is_key`, `is_computed`, `is_mutable`, `is_reference`, `is_state`, `needs_required`,
-  `needs_null_initializer`, `description`, `has_description`, `default_value`, `has_default_value`
+  `type.is_enum`, `type.is_owned`, `script_type`, `script_type_full`, `dto_type` (`AddressDto` for a
+  held owned type), `is_collection`, `is_required`, `is_optional`, `is_key`, `is_computed`,
+  `is_mutable`, `is_reference`, `is_state`, `is_owned`, `is_json`, `owned_class_name`,
+  `owned_dto_name`, `owned_steps`, `needs_required`, `needs_null_initializer`, `description`,
+  `has_description`, `default_value`, `has_default_value`
 - enum: `name`, `kind` (`enum` or `state`), `is_state`, `is_enum`, `description`, `has_description`,
   `members`, `member_count`, `transitions`, `has_transitions`, `initial`, `has_initial`, `rules_name`
   (the name of the rules class, `OrderStatusTransitions`)
@@ -488,6 +626,12 @@ Inside a fragment:
   `has_description`
 - relation: `name`, `target_class`, `target_dto_name`, `script_type_full`, `is_collection`,
   `is_required`, `is_optional`, `needs_null_initializer`, `backref_name`, `description`
+- owned step (`prop.owned_steps`, the held owned type walked from the owner outwards, one step per
+  owned type including the nested ones): `member` (the property name on the class that holds it),
+  `class_name`, `variable` (a name usable as a builder variable, `shippingAddressGeoBuilder`),
+  `parent_variable` (empty on the first step), `is_root`, `is_collection`, `is_json_column` (true only
+  on the step the owner reaches directly, and only when it says `json: true`), `properties` (the
+  columns of that step — its own properties, owned ones left to the steps that follow)
 - context: `generate_comments`, `use_nullable`, `generate_relations`, `layout`, `options`
 - functions: `to_camel_case`, `to_pascal_case`, `pluralize`, `singularize`
 
@@ -509,6 +653,11 @@ text and leaves the original untouched.
 - The EF extractor does not read indexes, check constraints, `HasDefaultValueSql` or sequences;
   `HasComputedColumnSql` is only reported through `ValueGeneratedOnAddOrUpdate`.
 - EF Core has no comment on navigations, so relation comments are empty in an extracted domain.
+- EF Core stores no optionality on an owned type (its key is the key of its owner), so the extractor
+  reads every owned navigation as required: an `Address? BillingAddress` in the code you already have
+  comes back as a required property. The mark that does come through is the JSON one.
+- The CLI writes the C# and TypeScript layers only: `EfCoreRepositoryGenerator` and
+  `EfCoreConfigurationGenerator` are called through the API, not from a command.
 - The EF extractor reads a CLR enum as an `integer`: an extracted domain has no enums of its own, so
   an enum or a state that already lives in the database has to be described in the `enums:` section
   before its rules exist.

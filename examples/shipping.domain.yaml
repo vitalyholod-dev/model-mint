@@ -1,0 +1,72 @@
+name: Shipping
+namespace: Acme.Shipping
+description: Shipments, the addresses they go to, and the parcels they are made of.
+
+classes:
+  - name: Shipment
+    description: One delivery, sent to an address and made of parcels.
+    properties:
+      - name: Id
+        type: guid
+        key: true
+        required: true
+        description: Delivery identifier the carrier refers to.
+      - name: Reference
+        type: string32
+        required: true
+        description: How the customer refers to this delivery.
+      - name: ShippingAddress
+        type: Address
+        required: true
+        json: true                 # held as one JSON value in one column
+        description: Where the shipment is delivered.
+      - name: BillingAddress
+        type: Address              # the same owned type, held in columns of its own
+        description: Where the invoice goes.
+      - name: Parcels
+        type: Parcel
+        collection: true
+        required: true
+        json: true                 # the whole list is one JSON value
+        description: The boxes this delivery is made of.
+
+  - name: Address
+    owned: true                    # no key, no table: only the class that holds it says where it lives
+    description: A place a shipment or an invoice goes to.
+    properties:
+      - name: Line1
+        type: string256
+        required: true
+        description: Street and flat.
+      - name: City
+        type: string256
+        required: true
+        description: City as the customer wrote it.
+      - name: Geo
+        type: GeoPoint             # an owned type inside an owned one: part of the same value
+        description: Coordinates of the place, when they are known.
+
+  - name: Parcel
+    owned: true
+    description: One box of a shipment.
+    properties:
+      - name: Tracking
+        type: string32
+        required: true
+        description: Number the carrier prints on the label.
+      - name: Geo
+        type: GeoPoint
+        description: Where the box was last scanned.
+
+  - name: GeoPoint
+    owned: true
+    description: A point on the ground.
+    properties:
+      - name: Latitude
+        type: number
+        required: true
+        description: Degrees north of the equator.
+      - name: Longitude
+        type: number
+        required: true
+        description: Degrees east of the prime meridian.
