@@ -16,7 +16,7 @@ public static class {{ cls.mapping_name }}
 
         return new {{ cls.dto_name }}
         {
-{{ for prop in cls.properties }}            {{ prop.name }} = {{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.ToList(){{ else }}source.{{ prop.name }}.ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ end }},
+{{ for prop in cls.properties }}            {{ prop.name }} = {{ if prop.is_owned }}{{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.Select(item => item.ToDto()).ToList(){{ else }}source.{{ prop.name }}.Select(item => item.ToDto()).ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ if prop.is_optional && use_nullable }}?{{ end }}.ToDto(){{ end }}{{ else }}{{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.ToList(){{ else }}source.{{ prop.name }}.ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ end }}{{ end }},
 {{ end }}        };
     }
 
@@ -31,7 +31,7 @@ public static class {{ cls.mapping_name }}
 
         return new {{ cls.name }}
         {
-{{ for prop in cls.mutable_properties }}            {{ prop.name }} = {{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.ToList(){{ else }}source.{{ prop.name }}.ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ end }},
+{{ for prop in cls.mutable_properties }}            {{ prop.name }} = {{ if prop.is_owned }}{{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.Select(item => item.FromDto()).ToList(){{ else }}source.{{ prop.name }}.Select(item => item.FromDto()).ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ if prop.is_optional && use_nullable }}?{{ end }}.FromDto(){{ end }}{{ else }}{{ if prop.is_collection }}{{ if prop.is_optional }}source.{{ prop.name }} is null ? null : source.{{ prop.name }}.ToList(){{ else }}source.{{ prop.name }}.ToList(){{ end }}{{ else }}source.{{ prop.name }}{{ end }}{{ end }},
 {{ end }}        };
     }
 }

@@ -11,7 +11,7 @@ public sealed class {{ cls.dto_name }}
     /// {{ prop.description }}
     /// </summary>
 {{ end }}
-    public {{ if prop.needs_required }}required {{ end }}{{ if prop.is_collection }}ICollection<{{ prop.type.csharp }}>{{ if prop.is_optional && use_nullable }}?{{ end }}{{ else }}{{ prop.type.csharp }}{{ if prop.is_optional && use_nullable }}?{{ end }}{{ end }} {{ prop.name }} { get; init; }{{ if prop.has_default_value }} = {{ prop.default_value }};{{ else if prop.is_collection }} = new List<{{ prop.type.csharp }}>();{{ end }}
+    public {{ if prop.needs_required }}required {{ end }}{{ if prop.is_collection }}ICollection<{{ prop.dto_type }}>{{ if prop.is_optional && use_nullable }}?{{ end }}{{ else }}{{ prop.dto_type }}{{ if prop.is_optional && use_nullable }}?{{ end }}{{ end }} {{ prop.name }} { get; init; }{{ if prop.has_default_value }} = {{ prop.default_value }};{{ else if prop.is_collection }} = new List<{{ prop.dto_type }}>();{{ end }}
 
 {{ end }}
 {{ if generate_relations }}

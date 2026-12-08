@@ -260,8 +260,8 @@ public sealed class TypeScriptGenerator : ICodeGenerator
 
 	/// <summary>
 	/// What this file has to import: the named types from the domain module, the enums its
-	/// properties hold, and the DTO interfaces its relations point at. Nothing is imported when
-	/// everything sits in one file.
+	/// properties hold, the DTO interfaces its relations point at, and the interfaces of the owned
+	/// types its properties hold. Nothing is imported when everything sits in one file.
 	/// </summary>
 	private static IReadOnlyList<string> ImportLines(
 			GenerationUnit unit,
@@ -284,8 +284,13 @@ public sealed class TypeScriptGenerator : ICodeGenerator
 			return lines;
 
 		var dtoPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		var ownedDtos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var other in scope)
+		{
 			dtoPaths[other.Name] = unit.PathFor(other);
+			if (other.IsOwned)
+				ownedDtos[other.Name] = other.Name + "Dto";
+		}
 
 		var byModule = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
 		foreach (var relation in cls.Relations)
@@ -298,6 +303,23 @@ public sealed class TypeScriptGenerator : ICodeGenerator
 				byModule[module] = names = new SortedSet<string>(StringComparer.Ordinal);
 
 			names.Add(relation.TargetClass + "Dto");
+		}
+
+		// A property that holds an owned type travels as the interface generated for that type, so
+		// its module is imported the same way a relation target is.
+		foreach (var property in cls.Properties)
+		{
+			if (!ownedDtos.TryGetValue(property.Type, out var ownedDto))
+				continue;
+
+			if (!dtoPaths.TryGetValue(property.Type, out var targetPath) || targetPath == filePath)
+				continue;
+
+			var module = RelativeModule(filePath, targetPath);
+			if (!byModule.TryGetValue(module, out var names))
+				byModule[module] = names = new SortedSet<string>(StringComparer.Ordinal);
+
+			names.Add(ownedDto);
 		}
 
 		foreach (var (module, names) in byModule)

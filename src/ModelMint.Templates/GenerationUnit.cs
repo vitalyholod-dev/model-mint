@@ -26,6 +26,12 @@ public sealed record GenerationUnit
 	/// <summary>Abstract classes are inherited from, they are not stored or transferred.</summary>
 	public bool SkipAbstractClasses { get; init; }
 
+	/// <summary>Owned types are held by their owner, so this unit renders the classes with their own identity.</summary>
+	public bool SkipOwnedClasses { get; init; }
+
+	/// <summary>This unit exists for owned types only, one file per owned type.</summary>
+	public bool OnlyOwnedClasses { get; init; }
+
 	/// <summary>The fragment describes the domain as a whole and is rendered once.</summary>
 	public bool DomainScoped { get; init; }
 

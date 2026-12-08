@@ -24,7 +24,20 @@ public sealed class CSharpGenerator : ICodeGenerator
 			Name = "Entity",
 			Fragment = "CSharp/Entity",
 			Folder = "Entities",
-			Extension = ".cs"
+			Extension = ".cs",
+			SkipOwnedClasses = true
+		},
+		// Owned types are classes of their own, but they are not entities: they live inside the
+		// class that owns them, so they get a file of their own unit instead of an entity, a
+		// service or a repository. The DTO and the mapping of an owned type are rendered by the
+		// units below, which is what lets a transfer object carry it.
+		new()
+		{
+			Name = "Owned",
+			Fragment = "CSharp/Entity",
+			Folder = "Owned",
+			Extension = ".cs",
+			OnlyOwnedClasses = true
 		},
 		new()
 		{
@@ -56,6 +69,7 @@ public sealed class CSharpGenerator : ICodeGenerator
 			Extension = ".cs",
 			Suffix = "Service",
 			SkipAbstractClasses = true,
+			SkipOwnedClasses = true,
 			Usings = ["System", "System.Collections.Generic", "System.Linq", "System.Threading", "System.Threading.Tasks"]
 		},
 		new()
@@ -66,6 +80,7 @@ public sealed class CSharpGenerator : ICodeGenerator
 			Extension = ".cs",
 			Suffix = "Repository",
 			SkipAbstractClasses = true,
+			SkipOwnedClasses = true,
 			Usings =
 			[
 				"System",
@@ -133,9 +148,7 @@ public sealed class CSharpGenerator : ICodeGenerator
 
 		foreach (var unit in DefaultUnits)
 		{
-			var scope = unit.SkipAbstractClasses
-					? domain.Classes.Where(cls => !cls.IsAbstract).ToList()
-					: domain.Classes;
+			var scope = InScope(domain.Classes, unit);
 
 			if (scope.Count == 0)
 				continue;
@@ -160,6 +173,18 @@ public sealed class CSharpGenerator : ICodeGenerator
 	/// ("Enums/OrderStatus.cs"), one file holding all of them in the per-domain layout
 	/// ("Sales.Enums.cs"). A domain without enums generates none.
 	/// </summary>
+	/// <summary>
+	/// The classes one unit renders. Abstract classes are skipped where they would only be
+	/// inherited from, owned types where a service or a repository of their own would make no
+	/// sense, and the owned unit takes nothing but owned types.
+	/// </summary>
+	private static IReadOnlyList<ClassDescription> InScope(IReadOnlyList<ClassDescription> classes, GenerationUnit unit) =>
+			classes
+					.Where(cls => !unit.SkipAbstractClasses || !cls.IsAbstract)
+					.Where(cls => !unit.SkipOwnedClasses || !cls.IsOwned)
+					.Where(cls => !unit.OnlyOwnedClasses || cls.IsOwned)
+					.ToList();
+
 	private List<GeneratedFile> RenderEnums(Domain domain, GenerationContext context, string header)
 	{
 		var files = new List<GeneratedFile>();

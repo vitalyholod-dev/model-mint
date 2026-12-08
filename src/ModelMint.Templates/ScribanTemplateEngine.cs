@@ -151,6 +151,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		obj.Add("description", cls.Description ?? string.Empty);
 		obj.Add("has_description", !string.IsNullOrWhiteSpace(cls.Description));
 		obj.Add("is_abstract", cls.IsAbstract);
+		obj.Add("is_owned", cls.IsOwned);
 		obj.Add("base_class_name", cls.BaseClassName ?? string.Empty);
 		obj.Add("has_base_class", !string.IsNullOrWhiteSpace(cls.BaseClassName));
 		obj.Add("properties", cls.Properties.Select(prop => BuildPropertyObject(domain, prop)).ToList());
@@ -195,8 +196,10 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 	{
 		var obj = new ScriptObject();
 		var type = domain.ResolveType(prop.Type);
+		var owned = domain.FindOwnedClass(prop.Type);
 		var hasDefault = !string.IsNullOrWhiteSpace(prop.DefaultValue);
 		var reference = IsReferenceType(type);
+		var scriptType = owned is null ? ScriptTypeOf(domain, prop.Type) : owned.Name + "Dto";
 
 		obj.Add("name", prop.Name);
 		obj.Add("type_name", prop.Type);
@@ -207,6 +210,21 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		obj.Add("is_computed", prop.IsComputed);
 		obj.Add("is_mutable", !prop.IsComputed);
 		obj.Add("is_state", prop.IsState);
+		obj.Add("is_owned", owned is not null);
+		obj.Add("is_json", prop.IsJson);
+		obj.Add("owned_class_name", owned?.Name ?? string.Empty);
+		obj.Add("owned_dto_name", owned is null ? string.Empty : owned.Name + "Dto");
+		// The owned types this property reaches, listed from the property down through the owned
+		// types those owned types hold themselves. Nothing to map when the property is no owned type.
+		obj.Add("owned_steps", owned is null
+				? new List<ScriptObject>()
+				: BuildOwnedSteps(
+						domain,
+						prop,
+						owned,
+						ScriptHelpers.ToCamelCase(prop.Name),
+						parentVariable: string.Empty,
+						new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
 		obj.Add("is_reference", reference);
 		obj.Add("needs_required", prop.IsRequired && !prop.IsComputed && !prop.IsCollection && reference && !hasDefault);
 		obj.Add("needs_null_initializer", prop.IsRequired && prop.IsComputed && !prop.IsCollection && reference && !hasDefault);
@@ -215,9 +233,57 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		obj.Add("default_value", prop.DefaultValue ?? string.Empty);
 		obj.Add("has_default_value", hasDefault);
 		obj.Add("type", BuildTypeObject(type));
-		obj.Add("script_type", ScriptTypeOf(domain, prop.Type));
-		obj.Add("script_type_full", prop.IsCollection ? ScriptTypeOf(domain, prop.Type) + "[]" : ScriptTypeOf(domain, prop.Type));
+		// The name a transfer object writes for this property: a plain type keeps its own name,
+		// an owned type travels as the interface generated for it.
+		obj.Add("dto_type", owned is null ? type.CSharpName : owned.Name + "Dto");
+		obj.Add("script_type", scriptType);
+		obj.Add("script_type_full", prop.IsCollection ? scriptType + "[]" : scriptType);
 		return obj;
+	}
+
+	/// <summary>
+	/// The owned types one property reaches, written in the order a store has to build them: the
+	/// owned type of the property first, then the owned types that type holds, each of them hung on
+	/// the builder of the type that holds it. A step carries the name of the builder it needs and the
+	/// name of the builder it hangs on, so a mapping template writes one statement per owned type and
+	/// never repeats a name. A nested owned type is never its own JSON column: only the owned type the
+	/// owner reaches directly is stored as one JSON value.
+	/// </summary>
+	private static List<ScriptObject> BuildOwnedSteps(
+			Domain domain,
+			PropertyDescription prop,
+			ClassDescription owned,
+			string variable,
+			string parentVariable,
+			HashSet<string> chain)
+	{
+		var step = new ScriptObject();
+		step.Add("member", prop.Name);
+		step.Add("class_name", owned.Name);
+		step.Add("variable", variable);
+		step.Add("parent_variable", parentVariable);
+		step.Add("is_root", parentVariable.Length == 0);
+		step.Add("is_collection", prop.IsCollection);
+		step.Add("is_json_column", parentVariable.Length == 0 && prop.IsJson);
+		step.Add("properties", owned.Properties
+				.Where(nested => domain.FindOwnedClass(nested.Type) is null)
+				.Select(nested => BuildPropertyObject(domain, nested))
+				.ToList());
+
+		var steps = new List<ScriptObject> { step };
+
+		chain.Add(owned.Name);
+		foreach (var nested in owned.Properties)
+		{
+			if (domain.FindOwnedClass(nested.Type) is not { } held || chain.Contains(held.Name))
+				continue;
+
+			steps.AddRange(BuildOwnedSteps(domain, nested, held, variable + ScriptHelpers.ToPascalCase(nested.Name), variable, chain));
+		}
+
+		chain.Remove(owned.Name);
+
+		return steps;
 	}
 
 	private static ScriptObject BuildRelationObject(RelationDescription rel)
@@ -312,6 +378,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 		obj.Add("scale", type.Scale ?? 0);
 		obj.Add("is_numeric", type.IsNumeric);
 		obj.Add("is_enum", type.IsEnum);
+		obj.Add("is_owned", type.IsOwned);
 		obj.Add("has_length_constraint", type.HasLengthConstraint);
 		obj.Add("needs_alias", NeedsAlias(type));
 		obj.Add("description", type.Description ?? string.Empty);
@@ -326,7 +393,7 @@ public sealed class ScribanTemplateEngine : ITemplateEngine
 
 	/// <summary>Whether C# has to see this type as a reference type that deserves a null strategy.</summary>
 	private static bool IsReferenceType(DataType type) =>
-			type.Kind is TypeKind.String or TypeKind.Text or TypeKind.Binary;
+			type.Kind is TypeKind.String or TypeKind.Text or TypeKind.Binary or TypeKind.Owned;
 
 	/// <summary>
 	/// The name a script language writes for a semantic type: its own name when it carries a
