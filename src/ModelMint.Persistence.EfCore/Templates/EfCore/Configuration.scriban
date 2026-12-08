@@ -1,0 +1,21 @@
+{{ if generate_comments }}
+/// <summary>
+/// How {{ cls.name }} is written to the store: the sizes its constrained types ask for and the
+/// owned types it holds. An owned type the domain marks 'json: true' lives in one JSON column, and
+/// the owned types nested inside it are part of that value. Apply the configuration from the model
+/// builder with <see cref="ModelBuilder.ApplyConfigurationsFromAssembly"/>.
+/// </summary>
+{{ end }}
+public sealed class {{ cls.name }}Configuration : IEntityTypeConfiguration<{{ cls.name }}>
+{
+    public void Configure(EntityTypeBuilder<{{ cls.name }}> builder)
+    {
+{{ for prop in cls.properties }}{{ if prop.is_owned }}{{ for step in prop.owned_steps }}
+        var {{ step.variable }}Builder = {{ if step.is_root }}builder{{ else }}{{ step.parent_variable }}Builder{{ end }}.{{ if step.is_collection }}OwnsMany{{ else }}OwnsOne{{ end }}(entity => entity.{{ step.member }});{{ if step.is_json_column }}
+        {{ step.variable }}Builder.ToJson();{{ end }}{{ for column in step.properties }}{{ if !column.is_collection && column.type.has_length_constraint }}
+        {{ step.variable }}Builder.Property(entity => entity.{{ column.name }}).HasMaxLength({{ column.type.max_length }});{{ else if !column.is_collection && column.type.precision > 0 }}
+        {{ step.variable }}Builder.Property(entity => entity.{{ column.name }}).HasPrecision({{ column.type.precision }}, {{ column.type.scale }});{{ end }}{{ end }}{{ end }}{{ else }}{{ if !prop.is_collection && prop.type.has_length_constraint }}
+        builder.Property(entity => entity.{{ prop.name }}).HasMaxLength({{ prop.type.max_length }});{{ else if !prop.is_collection && prop.type.precision > 0 }}
+        builder.Property(entity => entity.{{ prop.name }}).HasPrecision({{ prop.type.precision }}, {{ prop.type.scale }});{{ end }}{{ end }}{{ end }}
+    }
+}

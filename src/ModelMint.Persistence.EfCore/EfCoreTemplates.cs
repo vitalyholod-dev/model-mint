@@ -4,16 +4,17 @@ namespace ModelMint.Persistence.EfCore;
 
 /// <summary>
 /// The templates this package contributes to the shared template engine. They are embedded
-/// resources addressed the same way the built-in ones are: "EfCore/Repository".
+/// resources addressed the same way the built-in ones are: "EfCore/Repository" and
+/// "EfCore/Configuration".
 /// </summary>
 public static class EfCoreTemplates
 {
 	private const string ResourcePrefix = "ModelMint.Persistence.EfCore.Templates.";
 
 	/// <summary>Template names this package adds to an engine.</summary>
-	public static IReadOnlyList<string> Names { get; } = ["EfCore/Repository"];
+	public static IReadOnlyList<string> Names { get; } = ["EfCore/Repository", "EfCore/Configuration"];
 
-	/// <summary>Source of one of this package's templates, addressed as "EfCore/Repository".</summary>
+	/// <summary>Source of one of this package's templates, addressed as "EfCore/Configuration".</summary>
 	public static string SourceOf(string templateName)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(templateName);
